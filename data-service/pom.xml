@@ -25,9 +25,16 @@
         <skipTests>false</skipTests>
         <maven.build.timestamp.format>yyyy-MM-dd'T'HH:mm:ss'Z'</maven.build.timestamp.format>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <skipDocker>false</skipDocker>
     </properties>
 
     <profiles>
+        <profile>
+            <id>skip-docker</id>
+            <properties>
+                <skipDocker>true</skipDocker>
+            </properties>
+        </profile>
     </profiles>
 
     <build>
@@ -98,6 +105,52 @@
                 <artifactId>maven-clean-plugin</artifactId>
                 <version>3.5.0</version>
             </plugin>
+            <plugin>
+                <groupId>com.google.cloud.tools</groupId>
+                <artifactId>jib-maven-plugin</artifactId>
+                <version>3.5.2</version>
+                <executions>
+                    <execution>
+                        <id>make-docker-image</id>
+                        <phase>package</phase>
+                        <goals>
+                            <goal>buildTar</goal>
+                        </goals>
+                        <configuration>
+                            <skip>${skipDocker}</skip>
+                            <from>
+                                <!-- tomcat 9 is required, the data service uses javax.servlet (not jakarta) -->
+                                <image>tomcat:9.0-jre25-temurin</image>
+                            </from>
+                            <to>
+                                <image>pwm/pwm-data-service</image>
+                                <tags>
+                                    <tag>${project.version}</tag>
+                                    <tag>latest</tag>
+                                </tags>
+                            </to>
+                            <outputPaths>
+                                <tar>target/pwm-data-service-docker-image-${project.version}.tar</tar>
+                            </outputPaths>
+                            <container>
+                                <appRoot>/usr/local/tomcat/webapps/ROOT</appRoot>
+                                <!-- jib ignores jvmFlags for war projects; tomcat's catalina.sh reads CATALINA_OPTS -->
+                                <environment>
+                                    <DATA_SERVICE_PROPS>/config/data-service.properties</DATA_SERVICE_PROPS>
+                                    <CATALINA_OPTS>-XX:+UseSerialGC -Xms32m -Xmx256m -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30 -XX:+UseCompactObjectHeaders -XX:TieredStopAtLevel=1 -XX:ReservedCodeCacheSize=32m</CATALINA_OPTS>
+                                    <!-- limit glibc malloc arenas to reduce native memory growth -->
+                                    <MALLOC_ARENA_MAX>2</MALLOC_ARENA_MAX>
+                                </environment>
+                                <creationTime>${git.commit.time}</creationTime>
+                                <filesModificationTime>${git.commit.time}</filesModificationTime>
+                                <volumes>
+                                    <volume>/config</volume>
+                                </volumes>
+                            </container>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
         </plugins>
     </build>
 
@@ -141,7 +194,7 @@
         <dependency>
             <groupId>org.apache.commons</groupId>
             <artifactId>commons-lang3</artifactId>
-            <version>3.20.0</version>
+            <version>3.22.0</version>
         </dependency>
         <dependency>
             <groupId>com.sun.mail</groupId>
@@ -156,7 +209,7 @@
         <dependency>
             <groupId>ch.qos.reload4j</groupId>
             <artifactId>reload4j</artifactId>
-            <version>1.2.26</version>
+            <version>1.2.27</version>
         </dependency>
         <dependency>
             <groupId>org.jdom</groupId>
@@ -166,7 +219,7 @@
         <dependency>
             <groupId>com.google.code.gson</groupId>
             <artifactId>gson</artifactId>
-            <version>2.14.0</version>
+            <version>2.15.0</version>
         </dependency>
         <dependency>
             <groupId>org.jetbrains.xodus</groupId>
