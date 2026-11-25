@@ -38,27 +38,26 @@ import java.io.IOException;
 )
 public class TelemetryViewerServlet extends HttpServlet
 {
-    private static final Logger LOGGER = Logger.createLogger( TelemetryViewerServlet.class );
     private static final String PARAM_DAYS = "days";
+    private static final int DEFAULT_DAYS = 30;
+    private static final int MAX_DAYS = 3650;
 
     public static final String SUMMARY_ATTR = "SummaryBean";
 
     @Override
     protected void doGet( final HttpServletRequest req, final HttpServletResponse resp ) throws ServletException, IOException
     {
-        LOGGER.debug( "htttp request for viewer" );
-        final String daysString = req.getParameter( PARAM_DAYS );
-        final int days = StringUtil.isEmpty( daysString ) ? 30 : Integer.parseInt( daysString );
+        final int days = readDaysParam( req );
         final ContextManager contextManager = ContextManager.getContextManager( req.getServletContext() );
         final PwmReceiverApp app = contextManager.getApp();
+        app.markRequest( PwmReceiverApp.StatKey.TelemetryViewRequests );
 
         {
             final String errorState = app.getStatus().getErrorState();
             if ( !StringUtil.isEmpty( errorState ) )
             {
-                resp.sendError( 500, errorState );
-                final String htmlBody = "<html>Error: " + errorState + "</html>";
-                resp.getWriter().print( htmlBody );
+                // the detailed error state is already logged at startup; don't expose it publicly
+                resp.sendError( HttpServletResponse.SC_SERVICE_UNAVAILABLE, "service unavailable" );
                 return;
             }
         }
@@ -67,5 +66,24 @@ public class TelemetryViewerServlet extends HttpServlet
         final SummaryBean summaryBean = SummaryBean.fromStorage( storage, TimeDuration.of( days, TimeDuration.Unit.DAYS ) );
         req.setAttribute( SUMMARY_ATTR, summaryBean );
         req.getServletContext().getRequestDispatcher( "/WEB-INF/jsp/telemetry-viewer.jsp" ).forward( req, resp );
+    }
+
+    private static int readDaysParam( final HttpServletRequest req )
+    {
+        final String daysString = req.getParameter( PARAM_DAYS );
+        if ( StringUtil.isEmpty( daysString ) )
+        {
+            return DEFAULT_DAYS;
+        }
+
+        try
+        {
+            final int days = Integer.parseInt( daysString.trim() );
+            return Math.max( 1, Math.min( MAX_DAYS, days ) );
+        }
+        catch ( final NumberFormatException e )
+        {
+            return DEFAULT_DAYS;
+        }
     }
 }

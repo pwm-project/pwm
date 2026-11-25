@@ -20,12 +20,16 @@
 
 package password.pwm.receiver;
 
+import password.pwm.util.java.AtomicLoopIntIncrementer;
 import password.pwm.util.java.JavaHelper;
+import password.pwm.util.java.StatisticCounterBundle;
 import password.pwm.util.java.StringUtil;
 
 import java.io.IOException;
+import java.time.Instant;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 
 public class PwmReceiverApp
@@ -33,10 +37,23 @@ public class PwmReceiverApp
     private static final PwmReceiverLogger LOGGER = PwmReceiverLogger.forClass( PwmReceiverApp.class );
     private static final String ENV_NAME = "DATA_SERVICE_PROPS";
 
+    private static final ThreadFactory THREAD_FACTORY = makeThreadFactory();
+
+    private final ScheduledExecutorService scheduledExecutorService = Executors.newSingleThreadScheduledExecutor( THREAD_FACTORY );
+    private final Status status = new Status();
+    private final StatisticCounterBundle<StatKey> statisticCounterBundle = new StatisticCounterBundle<>( StatKey.class );
+    private final ReceiverRateBundle<StatKey> statisticRateBundle = new ReceiverRateBundle<>( StatKey.class );
+    private final Instant startupTime = Instant.now();
+
     private Storage storage;
-    private ScheduledExecutorService scheduledExecutorService = Executors.newSingleThreadScheduledExecutor();
     private Settings settings;
-    private Status status = new Status();
+
+    public enum StatKey
+    {
+        VersionCheckRequests,
+        TelemetryPublishRequests,
+        TelemetryViewRequests,
+    }
 
     public PwmReceiverApp( )
     {
@@ -96,13 +113,52 @@ public class PwmReceiverApp
 
     void close( )
     {
-        storage.close();
-        scheduledExecutorService.shutdown();
+        scheduledExecutorService.shutdownNow();
+        if ( storage != null )
+        {
+            storage.close();
+        }
     }
 
     public Status getStatus( )
     {
         return status;
+    }
+
+    /**
+     * Record a request in both the lifetime counter and the events/second rate.
+     */
+    public void markRequest( final StatKey statKey )
+    {
+        statisticCounterBundle.increment( statKey );
+        statisticRateBundle.markEvent( statKey );
+    }
+
+    public StatisticCounterBundle<StatKey> getStatisticCounterBundle()
+    {
+        return statisticCounterBundle;
+    }
+
+    public ReceiverRateBundle<StatKey> getStatisticRateBundle()
+    {
+        return statisticRateBundle;
+    }
+
+    public Instant getStartupTime()
+    {
+        return startupTime;
+    }
+
+    private static ThreadFactory makeThreadFactory()
+    {
+        final AtomicLoopIntIncrementer counter = new AtomicLoopIntIncrementer();
+        return runnable ->
+        {
+            final Thread thread = new Thread( runnable );
+            thread.setDaemon( true );
+            thread.setName( PwmReceiverApp.class.getName() + "-" + counter.next() );
+            return thread;
+        };
     }
 
 }

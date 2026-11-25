@@ -20,6 +20,7 @@
 
 package password.pwm.receiver;
 
+import password.pwm.bean.VersionNumber;
 import password.pwm.util.java.StringUtil;
 import password.pwm.util.java.TimeDuration;
 
@@ -36,6 +37,8 @@ import java.util.Properties;
 
 public class Settings
 {
+    private static final PwmReceiverLogger LOGGER = PwmReceiverLogger.forClass( Settings.class );
+
     enum Setting
     {
         ftpMode( FtpMode.ftp.name() ),
@@ -44,7 +47,9 @@ public class Settings
         ftpPassword( null ),
         ftpReadPath( null ),
         storagePath( null ),
-        maxInstanceSeconds( Long.toString( TimeDuration.of( 14, TimeDuration.Unit.DAYS ).as( TimeDuration.Unit.SECONDS ) ) ),;
+        maxInstanceSeconds( Long.toString( TimeDuration.of( 14, TimeDuration.Unit.DAYS ).as( TimeDuration.Unit.SECONDS ) ) ),
+        currentVersion( null ),
+        maxRecords( "25000" ),;
 
         private final String defaultValue;
 
@@ -66,10 +71,12 @@ public class Settings
     }
 
     private final Map<Setting, String> settings;
+    private final VersionNumber versionNumber;
 
     private Settings( final Map<Setting, String> settings )
     {
         this.settings = settings;
+        this.versionNumber = parseCurrentVersionInfo();
     }
 
     static Settings readFromFile( final String filename ) throws IOException
@@ -97,5 +104,42 @@ public class Settings
     {
         final String value = settings.get( Setting.ftpSite );
         return !StringUtil.isEmpty( value );
+    }
+
+    public long getMaxRecords()
+    {
+        try
+        {
+            return Long.parseLong( getSetting( Setting.maxRecords ).trim() );
+        }
+        catch ( final NumberFormatException e )
+        {
+            return Long.parseLong( Setting.maxRecords.getDefaultValue() );
+        }
+    }
+
+    public VersionNumber getCurrentVersionInfo()
+    {
+        return versionNumber;
+    }
+
+    private VersionNumber parseCurrentVersionInfo()
+    {
+        final String stringVersion = getSetting( Setting.currentVersion );
+
+        if ( StringUtil.isEmpty( stringVersion ) )
+        {
+            return VersionNumber.ZERO;
+        }
+
+        try
+        {
+            return VersionNumber.parse( stringVersion.trim() );
+        }
+        catch ( final Exception e )
+        {
+            LOGGER.info( "error parsing currentVersion string from setting properties: " + e.getMessage() );
+            return VersionNumber.ZERO;
+        }
     }
 }

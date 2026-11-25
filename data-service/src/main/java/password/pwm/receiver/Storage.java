@@ -45,10 +45,20 @@ public class Storage
     private static final String STORE_NAME = "store1";
 
     private final Environment environment;
+    private final long maxRecords;
     private Store store;
+
+    public enum StoreResult
+    {
+        STORED,
+        IGNORED_OLDER,
+        REJECTED_FULL,
+    }
 
     public Storage( final Settings settings ) throws IOException
     {
+        this.maxRecords = settings.getMaxRecords();
+
         final String path = settings.getSetting( Settings.Setting.storagePath );
         if ( path == null )
         {
@@ -75,27 +85,39 @@ public class Storage
         LOGGER.info( "store open with " + count() + " records" );
     }
 
-    public void store( final TelemetryPublishBean bean )
+    /**
+     * Store a (validated) bean.  New instances are refused once maxRecords is reached; existing instances
+     * can always be updated.  An existing record with a timestamp in the future (written before timestamps
+     * were set by the server) is always replaced so it can't permanently lock the record.
+     */
+    public synchronized StoreResult store( final TelemetryPublishBean bean )
     {
-        if ( bean == null )
+        if ( bean == null || bean.getInstanceHash() == null || bean.getTimestamp() == null )
         {
-            return;
+            return StoreResult.IGNORED_OLDER;
         }
 
-        final String instanceHash = bean.getInstanceHash();
-        if ( instanceHash != null )
+        final TelemetryPublishBean existingBean = get( bean.getInstanceHash() );
+        if ( existingBean == null )
         {
-            final TelemetryPublishBean existingBean = get( instanceHash );
-            Instant existingTimestamp = null;
-            if ( existingBean != null )
+            if ( count() >= maxRecords )
             {
-                existingTimestamp = existingBean.getTimestamp();
+                return StoreResult.REJECTED_FULL;
             }
-            if ( existingTimestamp == null || existingTimestamp.isBefore( bean.getTimestamp() ) )
-            {
-                put( bean );
-            }
+            put( bean );
+            return StoreResult.STORED;
         }
+
+        final Instant existingTimestamp = existingBean.getTimestamp();
+        if ( existingTimestamp == null
+                || existingTimestamp.isAfter( Instant.now() )
+                || existingTimestamp.isBefore( bean.getTimestamp() ) )
+        {
+            put( bean );
+            return StoreResult.STORED;
+        }
+
+        return StoreResult.IGNORED_OLDER;
     }
 
     public Iterator<TelemetryPublishBean> iterator( )

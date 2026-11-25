@@ -26,178 +26,105 @@
 <%@ page import="java.time.Instant" %>
 <%@ page import="password.pwm.receiver.PwmReceiverApp" %>
 <%@ page import="password.pwm.receiver.ContextManager" %>
+<%@ page import="password.pwm.util.java.JavaHelper" %>
+<%@ page import="password.pwm.util.java.PwmNumberFormat" %>
+<%@ page import="password.pwm.util.java.StringUtil" %>
+<%@ page import="password.pwm.util.java.TimeDuration" %>
+<%@ page import="java.util.Map" %>
+<%@ page import="javax.servlet.jsp.JspWriter" %>
+<%@ page import="java.io.IOException" %>
 
+<%!
+    // all values shown on this page come from anonymous telemetry submissions, so always escape them
+    private static String esc( final Object value )
+    {
+        return value == null ? "" : StringUtil.escapeHtml( value.toString() );
+    }
+
+    private static void countTable(
+            final JspWriter out,
+            final String title,
+            final String label,
+            final Map<String, Long> counts,
+            final PwmNumberFormat format
+    )
+            throws IOException
+    {
+        out.println( "<h2>" + esc( title ) + "</h2>" );
+        out.println( "<table class=\"sortable\">" );
+        out.println( "<thead><tr><th>" + esc( label ) + "</th><th>Count</th></tr></thead>" );
+        out.println( "<tbody>" );
+        if ( counts != null )
+        {
+            for ( final Map.Entry<String, Long> entry : counts.entrySet() )
+            {
+                final long count = entry.getValue() == null ? 0 : entry.getValue();
+                out.println( "<tr><td>" + esc( entry.getKey() ) + "</td>"
+                        + "<td class=\"number\" data-sort=\"" + count + "\">" + esc( format.format( count ) ) + "</td></tr>" );
+            }
+        }
+        out.println( "</tbody>" );
+        out.println( "</table>" );
+    }
+%>
 <!DOCTYPE html>
 <%@ page contentType="text/html" %>
 <% SummaryBean summaryBean = (SummaryBean)request.getAttribute(TelemetryViewerServlet.SUMMARY_ATTR); %>
 <% PwmReceiverApp app = ContextManager.getContextManager(request.getServletContext()).getApp(); %>
-<html>
+<% PwmNumberFormat format = PwmNumberFormat.forLocale( request.getLocale() ); %>
+<html lang="en">
 <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Telemetry Data</title>
+    <link href="data-service-style.css" rel="stylesheet" type="text/css"/>
+    <script src="sorttable.js" defer></script>
 </head>
 <body>
 <div>
-    Current Time: <%=Instant.now().toString()%>
+    <h2>Server Info</h2>
+    Current Time: <%= esc( JavaHelper.toIsoDate( Instant.now() ) ) %>
+    <br/>
+    Up Time: <%= esc( TimeDuration.fromCurrent( app.getStartupTime() ).asLongString( request.getLocale() ) ) %>
     <br/>
     <% if (app.getSettings().isFtpEnabled()) {%>
     <% Instant lastIngest = app.getStatus().getLastFtpIngest(); %>
-    Last FTP Ingestion: <%= lastIngest == null ? "n/a" : lastIngest.toString()%>
+    Last FTP Ingestion: <%= lastIngest == null ? "n/a" : esc( JavaHelper.toIsoDate( lastIngest ) ) %>
     <br/>
-    Last FTP Status: <%= app.getStatus().getLastFtpStatus()%>
+    Last FTP Status: <%= esc( app.getStatus().getLastFtpStatus() ) %>
     <br/>
-    FTP Files On Server: <%= app.getStatus().getLastFtpFilesRead()%>
+    FTP Files On Server: <%= esc( app.getStatus().getLastFtpFilesRead() ) %>
     <br/>
     <% } %>
-    Servers Registered: <%= app.getStorage().count() %>
+    Servers Registered: <%= esc( format.format( app.getStorage().count() ) ) %>
     <br/>
-    Servers Shown: <%= summaryBean.getServerCount() %>
+    Servers Shown: <%= esc( format.format( summaryBean.getServerCount() ) ) %>
     <br/>
+    <h3>Counters</h3>
+    <% for ( final Map.Entry<String, String> entry : app.getStatisticCounterBundle().debugStats().entrySet() ) { %>
+    <%= esc( entry.getKey() ) %>: <%= esc( format.format( Long.parseLong( entry.getValue() ) ) ) %><br/>
+    <% } %>
+    <h3>Events/Second</h3>
+    <% for ( final Map.Entry<String, String> entry : app.getStatisticRateBundle().debugStats().entrySet() ) { %>
+    <%= esc( entry.getKey() ) %>: <%= esc( entry.getValue() ) %><br/>
+    <% } %>
     <br/>
+    <h1>PWM Telemetry Data</h1>
 
-    <form method="get">
-        <label>Servers that have sent data in last number of days
-            <input type="number" name="days" id="days" value="30" max="3650" min="1">
-        </label>
-        <button type="submit">Update</button>
-    </form>
-
-    <h2>Versions</h2>
-    <table border="1">
-        <tr>
-            <td><b>Version</b></td>
-            <td><b>Count</b></td>
-        </tr>
-        <% for (final String version : summaryBean.getAppVersionCount().keySet()) { %>
-        <tr>
-            <td><%=version%></td>
-            <td><%=summaryBean.getAppVersionCount().get(version)%></td>
-        </tr>
-        <% } %>
-    </table>
-    <h2>LDAP Vendors</h2>
-    <table border="1">
-        <tr>
-            <td><b>Ldap</b></td>
-            <td><b>Count</b></td>
-        </tr>
-        <% for (final String ldapVendor : summaryBean.getLdapVendorCount().keySet()) { %>
-        <tr>
-            <td><%=ldapVendor%></td>
-            <td><%=summaryBean.getLdapVendorCount().get(ldapVendor)%></td>
-        </tr>
-        <% } %>
-    </table>
-    <h2>App Servers</h2>
-    <table border="1">
-        <tr>
-            <td><b>App Server Info</b></td>
-            <td><b>Count</b></td>
-        </tr>
-        <% for (final String appServerInfo : summaryBean.getAppServerCount().keySet()) { %>
-        <tr>
-            <td><%=appServerInfo%></td>
-            <td><%=summaryBean.getAppServerCount().get(appServerInfo)%></td>
-        </tr>
-        <% } %>
-    </table>
-    <h2>OS Vendors</h2>
-    <table border="1">
-        <tr>
-            <td><b>OS Vendor</b></td>
-            <td><b>Count</b></td>
-        </tr>
-        <% for (final String osName : summaryBean.getOsCount().keySet()) { %>
-        <tr>
-            <td><%=osName%></td>
-            <td><%=summaryBean.getOsCount().get(osName)%></td>
-        </tr>
-        <% } %>
-    </table>
-    <h2>DB Vendors</h2>
-    <table border="1">
-        <tr>
-            <td><b>DB Vendor</b></td>
-            <td><b>Count</b></td>
-        </tr>
-        <% for (final String dbName : summaryBean.getDbCount().keySet()) { %>
-        <tr>
-            <td><%=dbName%></td>
-            <td><%=summaryBean.getDbCount().get(dbName)%></td>
-        </tr>
-        <% } %>
-    </table>
-    <h2>Java VMs</h2>
-    <table border="1">
-        <tr>
-            <td><b>Java VM</b></td>
-            <td><b>Count</b></td>
-        </tr>
-        <% for (final String javaName : summaryBean.getJavaCount().keySet()) { %>
-        <tr>
-            <td><%=javaName%></td>
-            <td><%=summaryBean.getJavaCount().get(javaName)%></td>
-        </tr>
-        <% } %>
-    </table>
-    <h2>Settings</h2>
-    <table border="1">
-        <tr>
-            <td><b>Setting</b></td>
-            <td><b>Count</b></td>
-        </tr>
-        <% for (final String setting: summaryBean.getSettingCount().keySet()) { %>
-        <tr>
-            <td><%=setting%></td>
-            <td><%=summaryBean.getSettingCount().get(setting)%></td>
-        </tr>
-        <% } %>
-    </table>
-    <h2>Statistics</h2>
-    <table border="1">
-        <tr>
-            <td><b>Statistic</b></td>
-            <td><b>Count</b></td>
-        </tr>
-        <% for (final String statistic: summaryBean.getStatCount().keySet()) { %>
-        <tr>
-            <td><%=statistic%></td>
-            <td><%=summaryBean.getStatCount().get(statistic)%></td>
-        </tr>
-        <% } %>
-    </table>
-    <br/>
-    <h2>Summary Data</h2>
-    <table border="1">
-        <tr>
-            <td><b>SiteHash</b></td>
-            <td><b>Description</b></td>
-            <td><b>Version</b></td>
-            <td><b>Installed</b></td>
-            <td><b>Last Updated</b></td>
-            <td><b>Ldap</b></td>
-            <td><b>OS Name</b></td>
-            <td><b>OS Version</b></td>
-            <td><b>Servlet Name</b></td>
-            <td><b>DB Vendor</b></td>
-            <td><b>Appliance</b></td>
-        </tr>
-        <% for (final String hashID : summaryBean.getSiteSummary().keySet()) { %>
-        <% SummaryBean.SiteSummary siteSummary = summaryBean.getSiteSummary().get(hashID); %>
-        <tr>
-            <td style="max-width: 500px; overflow: auto"><%=hashID%></td>
-            <td><%=siteSummary.getDescription()%></td>
-            <td><%=siteSummary.getVersion()%></td>
-            <td><%=siteSummary.getInstallAge()%></td>
-            <td><%=siteSummary.getUpdateAge()%></td>
-            <td><%=siteSummary.getLdapVendor()%></td>
-            <td><%=siteSummary.getOsName()%></td>
-            <td><%=siteSummary.getOsVersion()%></td>
-            <td><%=siteSummary.getServletName()%></td>
-            <td><%=siteSummary.getDbVendor()%></td>
-            <td><%=siteSummary.isAppliance()%></td>
-        </tr>
-        <% } %>
-    </table>
+    <%--
+        The "days" form and the per-site "Summary Data" table are intentionally disabled.  This page is public, and the
+        per-site table exposes each installation's site description and details.  The servlet still accepts ?days=n
+        (limited to 1-3650).
+    --%>
+    <% countTable( out, "Versions", "Version", summaryBean.getAppVersionCount(), format ); %>
+    <% countTable( out, "Deployment Type", "Deployment Type", summaryBean.getDeploymentCount(), format ); %>
+    <% countTable( out, "LDAP Vendors", "Ldap", summaryBean.getLdapVendorCount(), format ); %>
+    <% countTable( out, "App Servers", "App Server Info", summaryBean.getAppServerCount(), format ); %>
+    <% countTable( out, "OS Vendors", "OS Vendor", summaryBean.getOsCount(), format ); %>
+    <% countTable( out, "DB Vendors", "DB Vendor", summaryBean.getDbCount(), format ); %>
+    <% countTable( out, "Java VMs", "Java VM", summaryBean.getJavaCount(), format ); %>
+    <% countTable( out, "Settings", "Setting", summaryBean.getSettingCount(), format ); %>
+    <% countTable( out, "Statistics", "Statistic", summaryBean.getStatCount(), format ); %>
 </div>
 </body>
 </html>

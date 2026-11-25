@@ -29,6 +29,7 @@ import password.pwm.svc.stats.Statistic;
 import password.pwm.util.java.TimeDuration;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.TreeMap;
@@ -39,14 +40,15 @@ public class SummaryBean
 {
     private int serverCount;
     private Map<String, SiteSummary> siteSummary;
-    private Map<String, Integer> ldapVendorCount;
-    private Map<String, Integer> appServerCount;
-    private Map<String, Integer> settingCount;
-    private Map<String, Integer> statCount;
-    private Map<String, Integer> osCount;
-    private Map<String, Integer> dbCount;
-    private Map<String, Integer> javaCount;
-    private Map<String, Integer> appVersionCount;
+    private Map<String, Long> ldapVendorCount;
+    private Map<String, Long> appServerCount;
+    private Map<String, Long> settingCount;
+    private Map<String, Long> statCount;
+    private Map<String, Long> osCount;
+    private Map<String, Long> dbCount;
+    private Map<String, Long> javaCount;
+    private Map<String, Long> appVersionCount;
+    private Map<String, Long> deploymentCount;
 
     static SummaryBean fromStorage( final Storage storage, final TimeDuration maxAge )
     {
@@ -55,21 +57,30 @@ public class SummaryBean
 
         int serverCount = 0;
         final Map<String, SiteSummary> siteSummaryMap = new TreeMap<>();
-        final Map<String, Integer> ldapVendorCount = new TreeMap<>();
-        final Map<String, Integer> appServerCount = new TreeMap<>();
-        final Map<String, Integer> settingCount = new TreeMap<>();
-        final Map<String, Integer> statCount = new TreeMap<>();
-        final Map<String, Integer> osCount = new TreeMap<>();
-        final Map<String, Integer> dbCount = new TreeMap<>();
-        final Map<String, Integer> javaCount = new TreeMap<>();
-        final Map<String, Integer> appVersionCount = new TreeMap<>();
+        final Map<String, Long> ldapVendorCount = new TreeMap<>();
+        final Map<String, Long> appServerCount = new TreeMap<>();
+        final Map<String, Long> settingCount = new TreeMap<>();
+        final Map<String, Long> statCount = new TreeMap<>();
+        final Map<String, Long> osCount = new TreeMap<>();
+        final Map<String, Long> dbCount = new TreeMap<>();
+        final Map<String, Long> javaCount = new TreeMap<>();
+        final Map<String, Long> appVersionCount = new TreeMap<>();
+        final Map<String, Long> deploymentCount = new TreeMap<>();
 
+        final Instant now = Instant.now();
         for ( Iterator<TelemetryPublishBean> iterator = storage.iterator(); iterator.hasNext(); )
         {
             final TelemetryPublishBean bean = iterator.next();
+
+            // skip records that can't be summarized, so one bad record can't break the viewer
+            if ( bean == null || bean.getAbout() == null || bean.getTimestamp() == null || bean.getTimestamp().isAfter( now ) )
+            {
+                continue;
+            }
+
             final TimeDuration age = TimeDuration.fromCurrent( bean.getTimestamp() );
 
-            if ( bean.getAbout() != null && age.isShorterThan( maxAge ) )
+            if ( age.isShorterThan( maxAge ) )
             {
                 serverCount++;
                 final String hashID = bean.getInstanceHash();
@@ -79,10 +90,12 @@ public class SummaryBean
 
                 final String dbVendor = dbVendorName( bean );
 
+                final String deploymentType = bean.getAbout().getOrDefault( PwmAboutProperty.app_deployment_type.name(), naText );
+
                 final SiteSummary siteSummary = SiteSummary.builder()
                         .description( bean.getSiteDescription() )
                         .version( bean.getVersionVersion() )
-                        .installAge( TimeDuration.fromCurrent( bean.getInstallTime() ).asDuration() )
+                        .installAge( bean.getInstallTime() == null ? null : TimeDuration.fromCurrent( bean.getInstallTime() ).asDuration() )
                         .updateAge( TimeDuration.fromCurrent( bean.getTimestamp() ).asDuration() )
                         .ldapVendor( ldapVendor )
                         .osName( bean.getAbout().get( PwmAboutProperty.java_osName.name() ) )
@@ -90,6 +103,7 @@ public class SummaryBean
                         .servletName( bean.getAbout().get( PwmAboutProperty.java_appServerInfo.name() ) )
                         .dbVendor( dbVendor )
                         .javaVm( javaVmInfo( bean, "n/a" ) )
+                        .deploymentType( deploymentType )
                         .build();
 
                 siteSummaryMap.put( hashID, siteSummary );
@@ -106,22 +120,28 @@ public class SummaryBean
 
                 incrementCounterMap( appVersionCount, siteSummary.getVersion() );
 
-                for ( final String settingKey : bean.getConfiguredSettings() )
+                incrementCounterMap( deploymentCount, deploymentType );
+
+                if ( bean.getConfiguredSettings() != null )
                 {
-                    PwmSetting.forKey( settingKey ).ifPresent( ( setting ) ->
+                    for ( final String settingKey : bean.getConfiguredSettings() )
                     {
-                        final String description = setting.toMenuLocationDebug( null, null );
-                        incrementCounterMap( settingCount, description );
-                    } );
+                        PwmSetting.forKey( settingKey ).ifPresent( ( setting ) ->
+                        {
+                            final String description = setting.toMenuLocationDebug( null, null );
+                            incrementCounterMap( settingCount, description );
+                        } );
+                    }
                 }
 
-                for ( final String statKey : bean.getStatistics().keySet() )
+                if ( bean.getStatistics() != null )
                 {
-                    Statistic.forKey( statKey ).ifPresent( ( statistic ->
+                    for ( final Map.Entry<String, String> statEntry : bean.getStatistics().entrySet() )
                     {
-                        final int count = Integer.parseInt( bean.getStatistics().get( statKey ) );
-                        incrementCounterMap( statCount, statistic.getLabel( null ), count );
-                    } ) );
+                        final long count = parseCount( statEntry.getValue() );
+                        Statistic.forKey( statEntry.getKey() ).ifPresent( ( statistic ->
+                                incrementCounterMap( statCount, statistic.getLabel( null ), count ) ) );
+                    }
                 }
             }
         }
@@ -138,24 +158,36 @@ public class SummaryBean
                 .dbCount( dbCount )
                 .javaCount( javaCount )
                 .appVersionCount( appVersionCount )
+                .deploymentCount( deploymentCount )
                 .build();
 
     }
 
-    private static void incrementCounterMap( final Map<String, Integer> map, final String key )
+    private static void incrementCounterMap( final Map<String, Long> map, final String key )
     {
         incrementCounterMap( map, key, 1 );
     }
 
-    private static void incrementCounterMap( final Map<String, Integer> map, final String key, final int count )
+    private static void incrementCounterMap( final Map<String, Long> map, final String key, final long count )
     {
-        if ( map.containsKey( key ) )
+        if ( map == null || key == null || count < 0 )
         {
-            map.put( key, map.get( key ) + count );
+            return;
         }
-        else
+
+        // saturate instead of overflowing
+        map.merge( key, count, ( a, b ) -> a > Long.MAX_VALUE - b ? Long.MAX_VALUE : a + b );
+    }
+
+    private static long parseCount( final String value )
+    {
+        try
         {
-            map.put( key, count );
+            return value == null ? 0 : Math.max( 0, Long.parseLong( value.trim() ) );
+        }
+        catch ( final NumberFormatException e )
+        {
+            return 0;
         }
     }
 
@@ -198,6 +230,6 @@ public class SummaryBean
         private String servletName;
         private String dbVendor;
         private String javaVm;
-        private boolean appliance;
+        private String deploymentType;
     }
 }
