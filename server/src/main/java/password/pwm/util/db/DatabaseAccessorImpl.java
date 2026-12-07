@@ -247,7 +247,7 @@ class DatabaseAccessorImpl implements DatabaseAccessor
     }
 
     @Override
-    public void remove(
+    public boolean remove(
             final DatabaseTable table,
             final String key
     )
@@ -257,14 +257,11 @@ class DatabaseAccessorImpl implements DatabaseAccessor
 
         final DatabaseUtil.DebugInfo debugInfo = DatabaseUtil.DebugInfo.create( "remove", table, key, null );
 
-        execute( debugInfo, ( ) ->
+        return execute( debugInfo, ( ) ->
         {
-
-
             final String sqlText = "DELETE FROM " + table.name() + " WHERE " + DatabaseService.KEY_COLUMN + "=?";
-            executeUpdate( sqlText, debugInfo, key );
-
-            return null;
+            final int deletedRows = executeUpdate( sqlText, debugInfo, key );
+            return deletedRows > 0;
         } );
     }
 
@@ -598,7 +595,7 @@ class DatabaseAccessorImpl implements DatabaseAccessor
         return false;
     }
 
-    private void executeUpdate( final String sqlStatement, final DatabaseUtil.DebugInfo debugInfo, final String... params )
+    private int executeUpdate( final String sqlStatement, final DatabaseUtil.DebugInfo debugInfo, final String... params )
             throws DatabaseException
     {
         try ( PreparedStatement statement = connection.prepareStatement( sqlStatement ) )
@@ -607,12 +604,13 @@ class DatabaseAccessorImpl implements DatabaseAccessor
             {
                 statement.setString( i + 1, params[ i ] );
             }
-            statement.executeUpdate();
+            return statement.executeUpdate();
         }
         catch ( final SQLException e )
         {
             processSqlException( debugInfo, e );
         }
+        return 0;
     }
 
     private void preCheck( )

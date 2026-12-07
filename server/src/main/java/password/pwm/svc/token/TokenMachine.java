@@ -37,7 +37,12 @@ interface TokenMachine
     void storeToken( TokenKey tokenKey, TokenPayload tokenPayload )
             throws PwmOperationalException, PwmUnrecoverableException;
 
-    void removeToken( TokenKey tokenKey )
+    /**
+     * Remove a stored token.
+     * @return true if this call removed the token, false if it was not present (for example, already
+     *     removed by a concurrent claim).  Machines that do not store tokens return true.
+     */
+    boolean removeToken( TokenKey tokenKey )
             throws PwmOperationalException, PwmUnrecoverableException;
 
     long size( )

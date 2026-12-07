@@ -85,9 +85,9 @@ public class DatabaseDataStore implements DataStore
     }
 
     @Override
-    public void remove( final String key ) throws PwmDataStoreException, PwmUnrecoverableException
+    public boolean remove( final String key ) throws PwmDataStoreException, PwmUnrecoverableException
     {
-        databaseService.getAccessor().remove( table, key );
+        return databaseService.getAccessor().remove( table, key );
     }
 
     @Override

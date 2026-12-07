@@ -70,8 +70,10 @@ class CryptoTokenMachine implements TokenMachine
     }
 
     @Override
-    public void removeToken( final TokenKey tokenKey ) throws PwmOperationalException, PwmUnrecoverableException
+    public boolean removeToken( final TokenKey tokenKey ) throws PwmOperationalException, PwmUnrecoverableException
     {
+        // crypto tokens are not stored, so there is nothing to remove;
+        return true;
     }
 
     @Override

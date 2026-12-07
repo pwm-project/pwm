@@ -103,9 +103,9 @@ public class LocalDBDataStore implements DataStore
     }
 
     @Override
-    public void remove( final String key ) throws PwmDataStoreException
+    public boolean remove( final String key ) throws PwmDataStoreException
     {
-        localDB.remove( db, key );
+        return localDB.remove( db, key );
     }
 
     @Override

@@ -264,7 +264,7 @@ public class TokenService implements PwmService
             final SessionLabel sessionLabel,
             final TokenPayload tokenPayload
     )
-            throws PwmUnrecoverableException
+            throws PwmUnrecoverableException, PwmOperationalException
     {
         if ( tokenPayload == null || tokenPayload.getUserIdentity() == null )
         {
@@ -275,14 +275,24 @@ public class TokenService implements PwmService
 
         if ( removeOnClaim )
         {
+            LOGGER.trace( sessionLabel, () -> "removing claimed token: " + tokenPayload.toDebugString() );
+            final boolean removed;
             try
             {
-                LOGGER.trace( sessionLabel, () -> "removing claimed token: " + tokenPayload.toDebugString() );
-                tokenMachine.removeToken( tokenKey );
+                removed = tokenMachine.removeToken( tokenKey );
             }
             catch ( final PwmOperationalException e )
             {
-                LOGGER.error( sessionLabel, () -> "error clearing claimed token: " + e.getMessage() );
+                // fail closed: if the token can not be removed it could be claimed again.
+                final String errorMsg = "error removing claimed token, token will not be accepted: " + e.getMessage();
+                LOGGER.error( sessionLabel, () -> errorMsg );
+                throw new PwmOperationalException( PwmError.ERROR_TOKEN_INCORRECT, errorMsg );
+            }
+
+            if ( !removed )
+            {
+                final String errorMsg = "token is not present";
+                throw new PwmOperationalException( PwmError.ERROR_TOKEN_INCORRECT, errorMsg );
             }
         }
 
@@ -566,17 +576,22 @@ public class TokenService implements PwmService
         final SessionLabel sessionLabel = pwmRequestContext.getSessionLabel();
         try
         {
+            final TokenKey tokenKey = tokenMachine.keyFromKey( userEnteredCode );
             final TokenPayload tokenPayload = processUserEnteredCodeImpl(
                     sessionLabel,
                     sessionUserIdentity,
                     tokenType,
                     userEnteredCode
             );
+
+            // the token is only accepted if this request is the one that removes it from storage; removal is
+            // atomic in the backing store, so this holds across concurrent requests on any number of nodes.
+            markTokenAsClaimed( tokenKey, sessionLabel, tokenPayload );
+
             if ( tokenPayload.getDestination() != null && !StringUtil.isEmpty( tokenPayload.getDestination().getValue() ) )
             {
                 pwmApplication.getIntruderManager().clear( RecordType.TOKEN_DEST, tokenPayload.getDestination().getValue() );
             }
-            markTokenAsClaimed( tokenMachine.keyFromKey( userEnteredCode ), sessionLabel, tokenPayload );
             return tokenPayload;
         }
         catch ( final Exception e )

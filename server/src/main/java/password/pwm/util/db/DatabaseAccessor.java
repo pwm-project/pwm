@@ -82,7 +82,7 @@ public interface DatabaseAccessor
 
     @DbOperation
     @DbModifyOperation
-    void remove(
+    boolean remove(
             DatabaseTable table,
             String key
     )

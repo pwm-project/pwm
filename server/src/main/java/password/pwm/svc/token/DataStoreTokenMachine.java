@@ -183,11 +183,11 @@ public class DataStoreTokenMachine implements TokenMachine
     }
 
     @Override
-    public void removeToken( final TokenKey tokenKey )
+    public boolean removeToken( final TokenKey tokenKey )
             throws PwmOperationalException, PwmUnrecoverableException
     {
         final String storedHash = tokenKey.getStoredHash();
-        dataStore.remove( storedHash );
+        return dataStore.remove( storedHash );
     }
 
     @Override

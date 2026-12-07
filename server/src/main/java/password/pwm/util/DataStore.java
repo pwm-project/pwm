@@ -53,7 +53,7 @@ public interface DataStore
     boolean putIfAbsent( String key, String value )
             throws PwmDataStoreException, PwmUnrecoverableException;
 
-    void remove( String key )
+    boolean remove( String key )
             throws PwmDataStoreException, PwmUnrecoverableException;
 
     long size( )

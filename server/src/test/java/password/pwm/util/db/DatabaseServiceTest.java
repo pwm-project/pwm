@@ -198,8 +198,9 @@ public class DatabaseServiceTest
             final String key = i + "key";
             Assert.assertTrue( accessor.contains( TEST_TABLE, key ) );
             Assert.assertEquals( TEST_COUNTS - i, accessor.size( TEST_TABLE ) );
-            accessor.remove( TEST_TABLE, key );
+            Assert.assertTrue( accessor.remove( TEST_TABLE, key ) );
             Assert.assertFalse( accessor.contains( TEST_TABLE, key ) );
+            Assert.assertFalse( "second remove of same key must report nothing removed", accessor.remove( TEST_TABLE, key ) );
             Assert.assertEquals( ( TEST_COUNTS - i ) - 1, accessor.size( TEST_TABLE ) );
         }
     }

@@ -21,7 +21,9 @@
 package password.pwm.svc.token;
 
 import com.novell.ldapchai.ChaiUser;
+import com.novell.ldapchai.exception.ChaiError;
 import com.novell.ldapchai.exception.ChaiException;
+import com.novell.ldapchai.exception.ChaiOperationException;
 import com.novell.ldapchai.util.SearchHelper;
 import password.pwm.PwmApplication;
 import password.pwm.bean.SessionLabel;
@@ -148,24 +150,54 @@ class LdapTokenMachine implements TokenMachine
     }
 
     @Override
-    public void removeToken( final TokenKey tokenKey )
+    public boolean removeToken( final TokenKey tokenKey )
             throws PwmOperationalException, PwmUnrecoverableException
     {
         final Optional<TokenPayload> payload = retrieveToken( null, tokenKey );
-        if ( payload.isPresent() )
+        if ( !payload.isPresent() )
         {
-            final UserIdentity userIdentity = payload.get().getUserIdentity();
+            return false;
+        }
+
+        final UserIdentity userIdentity = payload.get().getUserIdentity();
+        final String expectedPrefix = tokenKey.getStoredHash() + KEY_VALUE_DELIMITER;
+        try
+        {
+            final ChaiUser chaiUser = pwmApplication.getProxiedChaiUser( userIdentity );
+            final String storedValue = chaiUser.readStringAttribute( tokenAttribute );
+            if ( storedValue == null || !storedValue.startsWith( expectedPrefix ) )
+            {
+                return false;
+            }
+
             try
             {
-                final ChaiUser chaiUser = pwmApplication.getProxiedChaiUser( userIdentity );
-                chaiUser.deleteAttribute( tokenAttribute, null );
+                // delete the specific value rather than the whole attribute, so the directory rejects
+                // the operation if a concurrent claim has already removed it.
+                chaiUser.deleteAttribute( tokenAttribute, storedValue );
+                return true;
             }
-            catch ( final ChaiException e )
+            catch ( final ChaiOperationException e )
             {
-                final String errorMsg = "unexpected ldap error removing token: " + e.getMessage();
-                final ErrorInformation errorInformation = new ErrorInformation( PwmError.ERROR_INTERNAL, errorMsg );
-                throw new PwmOperationalException( errorInformation );
+                if ( e.getErrorCode() == ChaiError.NO_SUCH_ATTRIBUTE )
+                {
+                    return false;
+                }
+
+                // not all ldap vendors map the error code; check if the value is now gone.
+                final String currentValue = chaiUser.readStringAttribute( tokenAttribute );
+                if ( currentValue == null || !currentValue.equals( storedValue ) )
+                {
+                    return false;
+                }
+                throw e;
             }
+        }
+        catch ( final ChaiException e )
+        {
+            final String errorMsg = "unexpected ldap error removing token: " + e.getMessage();
+            final ErrorInformation errorInformation = new ErrorInformation( PwmError.ERROR_INTERNAL, errorMsg );
+            throw new PwmOperationalException( errorInformation );
         }
     }
 
