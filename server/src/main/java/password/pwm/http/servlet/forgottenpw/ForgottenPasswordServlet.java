@@ -514,7 +514,8 @@ public class ForgottenPasswordServlet extends ControlledPwmServlet
                     pwmRequest.getPwmRequestContext(),
                     userEnteredCode,
                     forgottenPasswordBean.getProgress().getTokenDestination(),
-                    null,
+                    // bind token to the recovery session's user; null only when the session has no user yet (token link clicked first)
+                    forgottenPasswordBean.getUserIdentity(),
                     TokenType.FORGOTTEN_PW,
                     TokenService.TokenEntryType.unauthenticated
             );
