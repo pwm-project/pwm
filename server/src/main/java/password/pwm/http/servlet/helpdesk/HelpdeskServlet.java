@@ -22,7 +22,6 @@ package password.pwm.http.servlet.helpdesk;
 
 import com.novell.ldapchai.ChaiUser;
 import com.novell.ldapchai.exception.ChaiError;
-import com.novell.ldapchai.exception.ChaiException;
 import com.novell.ldapchai.exception.ChaiOperationException;
 import com.novell.ldapchai.exception.ChaiPasswordPolicyException;
 import com.novell.ldapchai.exception.ChaiUnavailableException;
@@ -1034,27 +1033,7 @@ public class HelpdeskServlet extends ControlledPwmServlet
             final Map<String, String> bodyMap = JsonUtil.deserializeStringMap( bodyString );
             final ChaiUser chaiUser = HelpdeskServletUtil.getChaiUser( pwmRequest, helpdeskProfile, userIdentity );
 
-            int successCount = 0;
-            for ( final FormConfiguration formConfiguration : verificationForms )
-            {
-                final String name = formConfiguration.getName();
-                final String suppliedValue = bodyMap.get( name );
-                try
-                {
-                    if ( chaiUser.compareStringAttribute( name, suppliedValue ) )
-                    {
-                        successCount++;
-                    }
-                }
-                catch ( final ChaiException e )
-                {
-                    LOGGER.error( pwmRequest, () -> "error comparing ldap attribute during verification " + e.getMessage() );
-                }
-            }
-            if ( successCount == verificationForms.size() )
-            {
-                passed = true;
-            }
+            passed = HelpdeskServletUtil.verifyAttributes( pwmRequest, verificationForms, bodyMap, chaiUser );
         }
 
         final HelpdeskVerificationStateBean verificationStateBean = HelpdeskVerificationStateBean.fromClientString(

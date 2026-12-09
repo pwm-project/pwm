@@ -21,6 +21,7 @@
 package password.pwm.http.servlet.helpdesk;
 
 import com.novell.ldapchai.ChaiUser;
+import com.novell.ldapchai.exception.ChaiException;
 import com.novell.ldapchai.exception.ChaiUnavailableException;
 import password.pwm.PwmApplication;
 import password.pwm.PwmConstants;
@@ -331,6 +332,39 @@ public class HelpdeskServletUtil
         return useProxy
                 ? pwmRequest.getPwmApplication().getProxiedChaiUser( userIdentity )
                 : pwmRequest.getPwmSession().getSessionManager().getActor( userIdentity );
+    }
+
+    static boolean verifyAttributes(
+            final PwmRequest pwmRequest,
+            final List<FormConfiguration> verificationForms,
+            final Map<String, String> bodyMap,
+            final ChaiUser chaiUser
+    )
+    {
+        int successCount = 0;
+        for ( final FormConfiguration formConfiguration : verificationForms )
+        {
+            final String name = formConfiguration.getName();
+            final String suppliedValue = bodyMap.get( name );
+            if ( StringUtil.isEmpty( suppliedValue ) )
+            {
+                LOGGER.debug( pwmRequest, () -> "missing value for '" + name + "' during verification" );
+                continue;
+            }
+
+            try
+            {
+                if ( chaiUser.compareStringAttribute( name, suppliedValue ) )
+                {
+                    successCount++;
+                }
+            }
+            catch ( final ChaiException e )
+            {
+                LOGGER.error( pwmRequest, () -> "error comparing ldap attribute during verification " + e.getMessage() );
+            }
+        }
+        return successCount == verificationForms.size();
     }
 
     static UserInfo getTargetUserInfo(

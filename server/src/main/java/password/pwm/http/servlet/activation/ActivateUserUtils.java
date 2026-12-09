@@ -24,7 +24,6 @@ import com.novell.ldapchai.ChaiUser;
 import com.novell.ldapchai.exception.ChaiOperationException;
 import com.novell.ldapchai.exception.ChaiUnavailableException;
 import com.novell.ldapchai.exception.ImpossiblePasswordPolicyException;
-import com.novell.ldapchai.provider.ChaiProvider;
 import password.pwm.PwmApplication;
 import password.pwm.bean.EmailItemBean;
 import password.pwm.bean.LoginInfoBean;
@@ -56,6 +55,7 @@ import password.pwm.svc.event.AuditEvent;
 import password.pwm.svc.stats.Statistic;
 import password.pwm.util.form.FormUtility;
 import password.pwm.util.java.JavaHelper;
+import password.pwm.util.java.StringUtil;
 import password.pwm.util.logging.PwmLogger;
 import password.pwm.util.macro.MacroRequest;
 import password.pwm.util.operations.ActionExecutor;
@@ -149,18 +149,17 @@ class ActivateUserUtils
 
     static void validateParamsAgainstLDAP(
             final PwmRequest pwmRequest,
+            final List<FormConfiguration> formItems,
             final Map<FormConfiguration, String> formValues,
             final UserIdentity userIdentity
     )
             throws ChaiUnavailableException, PwmDataValidationException, PwmUnrecoverableException
     {
         final String searchFilter = figureLdapSearchFilter( pwmRequest );
-        final ChaiProvider chaiProvider = pwmRequest.getPwmApplication().getProxyChaiProvider( userIdentity.getLdapProfileID() );
-        final ChaiUser chaiUser = chaiProvider.getEntryFactory().newChaiUser( userIdentity.getUserDN() );
+        final ChaiUser chaiUser = pwmRequest.getPwmApplication().getProxiedChaiUser( userIdentity );
 
-        for ( final Map.Entry<FormConfiguration, String> entry : formValues.entrySet() )
+        for ( final FormConfiguration formItem : formItems )
         {
-            final FormConfiguration formItem = entry.getKey();
             final String attrName = formItem.getName();
             final String tokenizedAttrName = "%" + attrName + "%";
             if ( searchFilter.contains( tokenizedAttrName ) )
@@ -169,7 +168,19 @@ class ActivateUserUtils
             }
             else
             {
-                final String value = entry.getValue();
+                final String value = formValues.get( formItem );
+                if ( StringUtil.isEmpty( value ) )
+                {
+                    final String label = formItem.getLabel( pwmRequest.getLocale() );
+                    final ErrorInformation errorInfo = new ErrorInformation( PwmError.ERROR_ACTIVATION_VALIDATIONFAIL, "missing value for '" + attrName + "'", new String[]
+                            {
+                                    label,
+                            }
+                    );
+                    LOGGER.debug( pwmRequest, errorInfo );
+                    throw new PwmDataValidationException( errorInfo );
+                }
+
                 try
                 {
                     if ( !chaiUser.compareStringAttribute( attrName, value ) )

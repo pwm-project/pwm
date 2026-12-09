@@ -270,7 +270,7 @@ public class ActivateUserServlet extends ControlledPwmServlet
                 userIdentity = userSearchEngine.performSingleUserSearch( searchConfiguration, pwmRequest.getLabel() );
             }
 
-            ActivateUserUtils.validateParamsAgainstLDAP( pwmRequest, formValues, userIdentity );
+            ActivateUserUtils.validateParamsAgainstLDAP( pwmRequest, configuredActivationForm, formValues, userIdentity );
 
             ActivateUserUtils.initUserActivationBean( pwmRequest, userIdentity );
             pwmApplication.getIntruderManager().convenience().clearAttributes( formValues );
