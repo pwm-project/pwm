@@ -142,6 +142,27 @@ public class FormUtility
         return returnMap;
     }
 
+    public static boolean isAnyFormValuePresent(
+            final Map<String, String> inputMap,
+            final Collection<FormConfiguration> formItems
+    )
+    {
+        if ( inputMap == null || formItems == null )
+        {
+            return false;
+        }
+
+        for ( final FormConfiguration formItem : formItems )
+        {
+            if ( inputMap.get( formItem.getName() ) != null )
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static String parseInputValueToFormValue( final FormConfiguration formConfiguration, final String input )
     {
         if ( formConfiguration.getType() == FormConfiguration.Type.checkbox )

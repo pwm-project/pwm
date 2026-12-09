@@ -74,9 +74,15 @@ public class ForgottenPasswordAttributeVerificationTest
     private static final String ATTR_DEPARTMENT = "departmentNumber";
     private static final String ATTR_DEPARTMENT_VALUE = "42";
 
-    private static final Map<String, String> LDAP_VALUES = Map.of(
-            ATTR_EMPLOYEE_NUMBER, ATTR_EMPLOYEE_NUMBER_VALUE,
-            ATTR_DEPARTMENT, ATTR_DEPARTMENT_VALUE );
+    private static final Map<String, String> LDAP_VALUES;
+
+    static
+    {
+        final Map<String, String> ldapValues = new HashMap<>();
+        ldapValues.put( ATTR_EMPLOYEE_NUMBER, ATTR_EMPLOYEE_NUMBER_VALUE );
+        ldapValues.put( ATTR_DEPARTMENT, ATTR_DEPARTMENT_VALUE );
+        LDAP_VALUES = Collections.unmodifiableMap( ldapValues );
+    }
 
     private static final UserIdentity USER_IDENTITY = UserIdentity.createUserIdentity( "cn=alice,ou=users,o=test", "default" );
     private static final SessionLabel SESSION_LABEL = SessionLabel.builder().sessionID( "test" ).build();
@@ -115,10 +121,10 @@ public class ForgottenPasswordAttributeVerificationTest
     }
 
     @Test
-    public void testStateMachineOmittedAttributeIsNotSatisfied() throws Exception
+    public void testStateMachineOmittedAttributeIsIgnored() throws Exception
     {
         final ForgottenPasswordBean bean = applyStateMachineForm( employeeNumberForm(), Collections.emptyMap() );
-        assertNotSatisfied( bean );
+        assertNotSatisfiedWithoutIntruderMark( bean );
     }
 
     @Test
@@ -126,21 +132,21 @@ public class ForgottenPasswordAttributeVerificationTest
     {
         final ForgottenPasswordBean bean = applyStateMachineForm(
                 employeeNumberAndDepartmentForm(),
-                Map.of( ATTR_EMPLOYEE_NUMBER, ATTR_EMPLOYEE_NUMBER_VALUE ) );
+                Collections.singletonMap( ATTR_EMPLOYEE_NUMBER, ATTR_EMPLOYEE_NUMBER_VALUE ) );
         assertNotSatisfied( bean );
     }
 
     @Test
     public void testStateMachineEmptyAttributeValueIsNotSatisfied() throws Exception
     {
-        final ForgottenPasswordBean bean = applyStateMachineForm( employeeNumberForm(), Map.of( ATTR_EMPLOYEE_NUMBER, "" ) );
+        final ForgottenPasswordBean bean = applyStateMachineForm( employeeNumberForm(), Collections.singletonMap( ATTR_EMPLOYEE_NUMBER, "" ) );
         assertNotSatisfied( bean );
     }
 
     @Test
     public void testStateMachineIncorrectAttributeIsNotSatisfied() throws Exception
     {
-        final ForgottenPasswordBean bean = applyStateMachineForm( employeeNumberForm(), Map.of( ATTR_EMPLOYEE_NUMBER, "999999" ) );
+        final ForgottenPasswordBean bean = applyStateMachineForm( employeeNumberForm(), Collections.singletonMap( ATTR_EMPLOYEE_NUMBER, "999999" ) );
         assertNotSatisfied( bean );
     }
 
@@ -152,18 +158,18 @@ public class ForgottenPasswordAttributeVerificationTest
     }
 
     @Test
-    public void testServletOmittedAttributeIsNotSatisfied() throws Exception
+    public void testServletOmittedAttributeIsIgnored() throws Exception
     {
         final ForgottenPasswordBean bean = makeBean( employeeNumberForm() );
         invokeServletCheckAttributes( bean, Collections.emptyMap() );
-        assertNotSatisfied( bean );
+        assertIgnored( bean );
     }
 
     @Test
     public void testServletPartiallyOmittedAttributesIsNotSatisfied() throws Exception
     {
         final ForgottenPasswordBean bean = makeBean( employeeNumberAndDepartmentForm() );
-        invokeServletCheckAttributes( bean, Map.of( ATTR_EMPLOYEE_NUMBER, ATTR_EMPLOYEE_NUMBER_VALUE ) );
+        invokeServletCheckAttributes( bean, Collections.singletonMap( ATTR_EMPLOYEE_NUMBER, ATTR_EMPLOYEE_NUMBER_VALUE ) );
         assertNotSatisfied( bean );
     }
 
@@ -171,7 +177,7 @@ public class ForgottenPasswordAttributeVerificationTest
     public void testServletIncorrectAttributeIsNotSatisfied() throws Exception
     {
         final ForgottenPasswordBean bean = makeBean( employeeNumberForm() );
-        invokeServletCheckAttributes( bean, Map.of( ATTR_EMPLOYEE_NUMBER, "999999" ) );
+        invokeServletCheckAttributes( bean, Collections.singletonMap( ATTR_EMPLOYEE_NUMBER, "999999" ) );
         assertNotSatisfied( bean );
     }
 
@@ -184,18 +190,18 @@ public class ForgottenPasswordAttributeVerificationTest
     }
 
     @Test
-    public void testStateMachineAttributeNotOnFormIsNotSatisfied() throws Exception
+    public void testStateMachineAttributeNotOnFormIsIgnored() throws Exception
     {
-        final ForgottenPasswordBean bean = applyStateMachineForm( employeeNumberForm(), Map.of( ATTR_DEPARTMENT, ATTR_DEPARTMENT_VALUE ) );
-        assertNotSatisfied( bean );
+        final ForgottenPasswordBean bean = applyStateMachineForm( employeeNumberForm(), Collections.singletonMap( ATTR_DEPARTMENT, ATTR_DEPARTMENT_VALUE ) );
+        assertNotSatisfiedWithoutIntruderMark( bean );
     }
 
     @Test
-    public void testServletAttributeNotOnFormIsNotSatisfied() throws Exception
+    public void testServletAttributeNotOnFormIsIgnored() throws Exception
     {
         final ForgottenPasswordBean bean = makeBean( employeeNumberForm() );
-        invokeServletCheckAttributes( bean, Map.of( ATTR_DEPARTMENT, ATTR_DEPARTMENT_VALUE ) );
-        assertNotSatisfied( bean );
+        invokeServletCheckAttributes( bean, Collections.singletonMap( ATTR_DEPARTMENT, ATTR_DEPARTMENT_VALUE ) );
+        assertIgnored( bean );
     }
 
     @Test
@@ -268,43 +274,71 @@ public class ForgottenPasswordAttributeVerificationTest
     }
 
     @Test
+    public void testStateMachineBogusUserWithoutValuesIsIgnored() throws Exception
+    {
+        final ForgottenPasswordStateMachine stateMachine = new ForgottenPasswordStateMachine( pwmRequestContext, makeBogusUserBean() );
+
+        stateMachine.applyFormValues( new HashMap<>( Collections.singletonMap( ATTR_DEPARTMENT, ATTR_DEPARTMENT_VALUE ) ) );
+
+        Assert.assertFalse( stateMachine.getForgottenPasswordBean().getProgress().getSatisfiedMethods().contains( IdentityVerificationMethod.ATTRIBUTES ) );
+        Assert.assertEquals( "a bogus user submit without values must be ignored the same as for a real user",
+                0, pwmApplication.intruderManager.attributeMarks );
+    }
+
+    @Test
+    public void testServletBogusUserWithoutValuesIsIgnored() throws Exception
+    {
+        final ForgottenPasswordBean bean = makeBogusUserBean();
+        bean.getProgress().setInProgressVerificationMethod( null );
+
+        invokeServletCheckAttributes( bean, Collections.emptyMap() );
+
+        Assert.assertNull( "a bogus user submit without values must not set an error", bean.getLastError() );
+        Assert.assertEquals( IdentityVerificationMethod.ATTRIBUTES, bean.getProgress().getInProgressVerificationMethod() );
+        Assert.assertFalse( bean.getProgress().getSatisfiedMethods().contains( IdentityVerificationMethod.ATTRIBUTES ) );
+        Assert.assertEquals( 0, pwmApplication.intruderManager.attributeMarks );
+    }
+
+    @Test
     public void testServletEmptyAttributeValueIsNotSatisfied() throws Exception
     {
         final ForgottenPasswordBean bean = makeBean( employeeNumberForm() );
-        invokeServletCheckAttributes( bean, Map.of( ATTR_EMPLOYEE_NUMBER, "" ) );
+        invokeServletCheckAttributes( bean, Collections.singletonMap( ATTR_EMPLOYEE_NUMBER, "" ) );
         assertNotSatisfied( bean );
     }
 
     @Test
-    public void testStateMachineOmittedRequiredAttributeIsNotSatisfied() throws Exception
+    public void testStateMachineOmittedRequiredAttributeIsIgnored() throws Exception
     {
         final ForgottenPasswordBean bean = applyStateMachineForm( requiredEmployeeNumberForm(), Collections.emptyMap() );
-        assertNotSatisfied( bean );
+        assertNotSatisfiedWithoutIntruderMark( bean );
     }
 
     @Test
-    public void testServletOmittedRequiredAttributeIsNotSatisfied() throws Exception
+    public void testServletOmittedRequiredAttributeIsIgnored() throws Exception
     {
         final ForgottenPasswordBean bean = makeBean( requiredEmployeeNumberForm() );
         invokeServletCheckAttributes( bean, Collections.emptyMap() );
-        assertNotSatisfied( bean );
+        assertIgnored( bean );
     }
 
     @Test
     public void testStateMachineCorrectThenIncorrectAttributeIsNotSatisfied() throws Exception
     {
-        final ForgottenPasswordBean bean = applyStateMachineForm(
-                employeeNumberAndDepartmentForm(),
-                Map.of( ATTR_EMPLOYEE_NUMBER, ATTR_EMPLOYEE_NUMBER_VALUE, ATTR_DEPARTMENT, "99" ) );
+        final Map<String, String> formData = new HashMap<>();
+        formData.put( ATTR_EMPLOYEE_NUMBER, ATTR_EMPLOYEE_NUMBER_VALUE );
+        formData.put( ATTR_DEPARTMENT, "99" );
+        final ForgottenPasswordBean bean = applyStateMachineForm( employeeNumberAndDepartmentForm(), formData );
         assertNotSatisfied( bean );
     }
 
     @Test
     public void testStateMachineIncorrectThenCorrectAttributeIsNotSatisfied() throws Exception
     {
-        final ForgottenPasswordBean bean = applyStateMachineForm(
-                employeeNumberAndDepartmentForm(),
-                Map.of( ATTR_EMPLOYEE_NUMBER, "999999", ATTR_DEPARTMENT, ATTR_DEPARTMENT_VALUE ) );
+        final Map<String, String> formData = new HashMap<>();
+        formData.put( ATTR_EMPLOYEE_NUMBER, "999999" );
+        formData.put( ATTR_DEPARTMENT, ATTR_DEPARTMENT_VALUE );
+        final ForgottenPasswordBean bean = applyStateMachineForm( employeeNumberAndDepartmentForm(), formData );
         assertNotSatisfied( bean );
     }
 
@@ -312,7 +346,10 @@ public class ForgottenPasswordAttributeVerificationTest
     public void testServletCorrectThenIncorrectAttributeIsNotSatisfied() throws Exception
     {
         final ForgottenPasswordBean bean = makeBean( employeeNumberAndDepartmentForm() );
-        invokeServletCheckAttributes( bean, Map.of( ATTR_EMPLOYEE_NUMBER, ATTR_EMPLOYEE_NUMBER_VALUE, ATTR_DEPARTMENT, "99" ) );
+        final Map<String, String> requestParams = new HashMap<>();
+        requestParams.put( ATTR_EMPLOYEE_NUMBER, ATTR_EMPLOYEE_NUMBER_VALUE );
+        requestParams.put( ATTR_DEPARTMENT, "99" );
+        invokeServletCheckAttributes( bean, requestParams );
         assertNotSatisfied( bean );
     }
 
@@ -329,6 +366,12 @@ public class ForgottenPasswordAttributeVerificationTest
         Assert.assertFalse( "ATTRIBUTES verification must not be satisfied when there is nothing to verify",
                 bean.getProgress().getSatisfiedMethods().contains( IdentityVerificationMethod.ATTRIBUTES ) );
         Assert.assertEquals( 0, pwmApplication.intruderManager.userIdentityMarks );
+    }
+
+    private void assertIgnored( final ForgottenPasswordBean bean )
+    {
+        assertNotSatisfiedWithoutIntruderMark( bean );
+        Assert.assertNull( "a submit without any attribute values must not set an error", bean.getLastError() );
     }
 
     private void assertSatisfied( final ForgottenPasswordBean bean )
@@ -392,7 +435,7 @@ public class ForgottenPasswordAttributeVerificationTest
         final ForgottenPasswordBean bean = makeBean( employeeNumberForm() );
         bean.setUserIdentity( null );
         bean.setBogusUser( true );
-        bean.setUserSearchValues( Map.of( "cn", "nobody" ) );
+        bean.setUserSearchValues( Collections.singletonMap( "cn", "nobody" ) );
         return bean;
     }
 
@@ -467,10 +510,8 @@ public class ForgottenPasswordAttributeVerificationTest
                 } );
     }
 
-    /**
-     * Test application that returns a stub ldap user, holds the session's forgotten password bean and records
-     * intruder attempts.  Services that do not start for an internal runtime instance are replaced here.
-     */
+    // returns a stub ldap user, holds the session's forgotten password bean and records intruder attempts; services
+    // that do not start for an internal runtime instance are replaced here
     private static class TestPwmApplication extends PwmApplication
     {
         private ForgottenPasswordBean forgottenPasswordBean;

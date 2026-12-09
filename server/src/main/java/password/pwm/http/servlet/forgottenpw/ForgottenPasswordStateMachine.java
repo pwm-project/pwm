@@ -20,17 +20,13 @@
 
 package password.pwm.http.servlet.forgottenpw;
 
-import com.novell.ldapchai.ChaiUser;
 import com.novell.ldapchai.cr.Challenge;
 import com.novell.ldapchai.cr.ResponseSet;
 import com.novell.ldapchai.cr.bean.ChallengeBean;
 import com.novell.ldapchai.cr.bean.ChallengeSetBean;
-import com.novell.ldapchai.exception.ChaiOperationException;
 import com.novell.ldapchai.exception.ChaiUnavailableException;
 import password.pwm.AppProperty;
-import password.pwm.PwmApplication;
 import password.pwm.PwmConstants;
-import password.pwm.bean.SessionLabel;
 import password.pwm.bean.TokenDestinationItem;
 import password.pwm.bean.UserIdentity;
 import password.pwm.config.Configuration;
@@ -745,96 +741,32 @@ public class ForgottenPasswordStateMachine
             public void applyForm( final ForgottenPasswordStateMachine forgottenPasswordStateMachine, final Map<String, String> formData )
                     throws PwmUnrecoverableException
             {
-                final PwmApplication pwmApplication = forgottenPasswordStateMachine.getCommonValues().getPwmApplication();
-                final Locale locale = forgottenPasswordStateMachine.getCommonValues().getLocale();
-                final SessionLabel sessionLabel = forgottenPasswordStateMachine.getCommonValues().getSessionLabel();
+                final PwmRequestContext pwmRequestContext = forgottenPasswordStateMachine.getCommonValues();
                 final ForgottenPasswordBean forgottenPasswordBean = forgottenPasswordStateMachine.getForgottenPasswordBean();
 
                 if ( forgottenPasswordBean.isBogusUser() )
                 {
-                    final FormConfiguration formConfiguration = forgottenPasswordBean.getAttributeForm().iterator().next();
-
-                    if ( forgottenPasswordBean.getUserSearchValues() != null )
-                    {
-                        final List<FormConfiguration> formConfigurations = pwmApplication.getConfig().readSettingAsForm( PwmSetting.FORGOTTEN_PASSWORD_SEARCH_FORM );
-                        final Map<FormConfiguration, String> formMap = FormUtility.asFormConfigurationMap( formConfigurations, forgottenPasswordBean.getUserSearchValues() );
-                        pwmApplication.getIntruderManager().convenience().markAttributes( formMap, forgottenPasswordStateMachine.getCommonValues().getSessionLabel() );
-                    }
-
-                    final ErrorInformation errorInformation = new ErrorInformation( PwmError.ERROR_INCORRECT_RESPONSE,
-                            "incorrect value for attribute '" + formConfiguration.getName() + "'", new String[]
-                            {
-                                    formConfiguration.getLabel( locale ),
-                            }
-                    );
-
-                    throw new PwmUnrecoverableException( errorInformation );
-                }
-
-                if ( forgottenPasswordBean.getUserIdentity() == null )
-                {
-                    return;
-                }
-                final UserIdentity userIdentity = forgottenPasswordBean.getUserIdentity();
-
-                try
-                {
-                    // check attributes
-                    final ChaiUser theUser = pwmApplication.getProxiedChaiUser( userIdentity );
-
-                    final List<FormConfiguration> requiredAttributesForm = forgottenPasswordBean.getAttributeForm();
-
-                    if ( requiredAttributesForm.isEmpty() )
+                    // a submit without any attribute values is ignored the same as for a real user so the bogus user is not revealed
+                    if ( !FormUtility.isAnyFormValuePresent( formData, forgottenPasswordBean.getAttributeForm() ) )
                     {
                         return;
                     }
 
-                    final Map<FormConfiguration, String> formValues = FormUtility.readFormValuesFromMap(
-                            formData, requiredAttributesForm, locale );
+                    final ErrorInformation errorInformation = ForgottenPasswordUtil.handleBogusUserAttributeAttempt( pwmRequestContext, forgottenPasswordBean );
+                    throw new PwmUnrecoverableException( errorInformation );
+                }
 
-                    for ( final Map.Entry<FormConfiguration, String> entry : formValues.entrySet() )
+                try
+                {
+                    if ( ForgottenPasswordUtil.verifyAttributes( pwmRequestContext, forgottenPasswordBean, formData ) )
                     {
-                        final FormConfiguration formConfiguration = entry.getKey();
-                        final String attrName = formConfiguration.getName();
-
-                        try
-                        {
-                            if ( theUser.compareStringAttribute( attrName, entry.getValue() ) )
-                            {
-                                LOGGER.trace( sessionLabel, () -> "successful validation of ldap attribute value for '" + attrName + "'" );
-                            }
-                            else
-                            {
-                                throw new PwmDataValidationException( new ErrorInformation( PwmError.ERROR_INCORRECT_RESPONSE,
-                                        "incorrect value for '" + attrName + "'", new String[]
-                                        {
-                                                formConfiguration.getLabel( locale ),
-                                        }
-                                ) );
-                            }
-                        }
-                        catch ( final ChaiOperationException e )
-                        {
-                            LOGGER.error( sessionLabel, () -> "error during param validation of '" + attrName + "', error: " + e.getMessage() );
-                            throw new PwmDataValidationException( new ErrorInformation(
-                                    PwmError.ERROR_INCORRECT_RESPONSE, "ldap error testing value for '" + attrName + "'", new String[]
-                                    {
-                                            formConfiguration.getLabel( locale ),
-                                    }
-                            ) );
-                        }
-                        catch ( final ChaiUnavailableException e )
-                        {
-                            throw PwmUnrecoverableException.fromChaiException( e );
-                        }
+                        forgottenPasswordBean.getProgress().getSatisfiedMethods().add( IdentityVerificationMethod.ATTRIBUTES );
                     }
-
-                    forgottenPasswordBean.getProgress().getSatisfiedMethods().add( IdentityVerificationMethod.ATTRIBUTES );
                 }
                 catch ( final PwmDataValidationException e )
                 {
                     handleUserVerificationBadAttempt(
-                            forgottenPasswordStateMachine.getCommonValues(),
+                            pwmRequestContext,
                             forgottenPasswordBean,
                             new ErrorInformation( PwmError.ERROR_INCORRECT_RESPONSE, e.getErrorInformation().toDebugStr() ) );
                 }

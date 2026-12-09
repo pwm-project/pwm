@@ -294,13 +294,20 @@ public abstract class ChangePasswordServlet extends ControlledPwmServlet
 
         final List<FormConfiguration> formItem = getProfile( pwmRequest ).readSettingAsForm( PwmSetting.PASSWORD_REQUIRE_FORM );
 
+        // a submit without any of the form's attributes is ignored so the user is shown the form again
+        if ( !formItem.isEmpty() && !FormUtility.isAnyFormValuePresent( pwmRequest.readParametersAsMap(), formItem ) )
+        {
+            LOGGER.debug( pwmRequest, () -> "no attribute values present in change password form request, ignoring" );
+            return ProcessStatus.Continue;
+        }
+
         try
         {
             //read the values from the request
             final Map<FormConfiguration, String> formValues = FormUtility.readFormValuesFromRequest(
                     pwmRequest, formItem, ssBean.getLocale() );
 
-            ChangePasswordServletUtil.validateParamsAgainstLDAP( formValues, pwmRequest,
+            ChangePasswordServletUtil.validateParamsAgainstLDAP( formItem, formValues, pwmRequest,
                     pwmRequest.getPwmSession().getSessionManager().getActor( ) );
 
             cpb.setFormPassed( true );

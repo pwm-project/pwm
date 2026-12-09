@@ -46,9 +46,11 @@ import password.pwm.ldap.UserInfo;
 import password.pwm.ldap.auth.AuthenticationType;
 import password.pwm.svc.event.AuditEvent;
 import password.pwm.util.PasswordData;
+import password.pwm.util.java.StringUtil;
 import password.pwm.util.logging.PwmLogger;
 import password.pwm.util.password.PasswordUtility;
 
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
@@ -102,17 +104,31 @@ public class ChangePasswordServletUtil
     }
 
     static void validateParamsAgainstLDAP(
+            final List<FormConfiguration> formItems,
             final Map<FormConfiguration, String> formValues,
             final PwmRequest pwmRequest,
             final ChaiUser theUser
     )
             throws ChaiUnavailableException, PwmDataValidationException
     {
-        for ( final Map.Entry<FormConfiguration, String> entry : formValues.entrySet() )
+        // iterate the configured form rather than the submitted values so an omitted attribute can not be skipped
+        for ( final FormConfiguration formItem : formItems )
         {
-            final FormConfiguration formItem = entry.getKey();
             final String attrName = formItem.getName();
-            final String value = entry.getValue();
+            final String label = formItem.getLabel( pwmRequest.getLocale() );
+            final String value = formValues.get( formItem );
+
+            if ( StringUtil.isEmpty( value ) )
+            {
+                final ErrorInformation errorInfo = new ErrorInformation( PwmError.ERROR_INCORRECT_RESPONSE, "missing value for '" + attrName + "'", new String[]
+                        {
+                                label,
+                        }
+                );
+                LOGGER.debug( pwmRequest, errorInfo );
+                throw new PwmDataValidationException( errorInfo );
+            }
+
             try
             {
                 if ( !theUser.compareStringAttribute( attrName, value ) )
@@ -120,7 +136,7 @@ public class ChangePasswordServletUtil
                     final String errorMsg = "incorrect value for '" + attrName + "'";
                     final ErrorInformation errorInfo = new ErrorInformation( PwmError.ERROR_INCORRECT_RESPONSE, errorMsg, new String[]
                             {
-                                    attrName,
+                                    label,
                             }
                     );
                     LOGGER.debug( pwmRequest, errorInfo );
@@ -136,7 +152,7 @@ public class ChangePasswordServletUtil
                         "ldap error testing value for '" + attrName + "'",
                         new String[]
                                 {
-                                        attrName,
+                                        label,
                                 }
                 ) );
             }
