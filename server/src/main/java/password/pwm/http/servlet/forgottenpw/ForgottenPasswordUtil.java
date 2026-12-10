@@ -61,16 +61,19 @@ import password.pwm.http.bean.ForgottenPasswordBean;
 import password.pwm.i18n.Message;
 import password.pwm.ldap.UserInfo;
 import password.pwm.ldap.UserInfoFactory;
+import password.pwm.ldap.auth.SessionAuthenticator;
 import password.pwm.svc.event.AuditEvent;
 import password.pwm.svc.event.AuditRecord;
 import password.pwm.svc.event.AuditRecordFactory;
 import password.pwm.svc.stats.Statistic;
+import password.pwm.svc.stats.StatisticsManager;
 import password.pwm.svc.token.TokenType;
 import password.pwm.svc.token.TokenUtil;
 import password.pwm.util.PasswordData;
 import password.pwm.util.form.FormUtility;
 import password.pwm.util.java.JavaHelper;
 import password.pwm.util.java.StringUtil;
+import password.pwm.util.java.TimeDuration;
 import password.pwm.util.logging.PwmLogger;
 import password.pwm.util.macro.MacroRequest;
 import password.pwm.util.password.PasswordUtility;
@@ -78,6 +81,7 @@ import password.pwm.util.password.RandomPasswordGenerator;
 
 import javax.servlet.ServletException;
 import java.io.IOException;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -835,6 +839,45 @@ public class ForgottenPasswordUtil
                         formConfiguration.getLabel( pwmRequestContext.getLocale() ),
                 }
         );
+    }
+
+    static void handleFailedVerification(
+            final PwmRequestContext pwmRequestContext,
+            final ForgottenPasswordBean forgottenPasswordBean,
+            final ErrorInformation errorInformation,
+            final Instant startTime
+    )
+            throws PwmUnrecoverableException
+    {
+        LOGGER.debug( pwmRequestContext.getSessionLabel(), errorInformation );
+
+        final UserIdentity userIdentity = forgottenPasswordBean == null
+                ? null
+                : forgottenPasswordBean.getUserIdentity();
+
+        if ( userIdentity != null )
+        {
+            SessionAuthenticator.simulateBadPassword( pwmRequestContext, userIdentity );
+            pwmRequestContext.getPwmApplication().getIntruderManager().convenience().markUserIdentity( userIdentity, pwmRequestContext.getSessionLabel() );
+        }
+
+        StatisticsManager.incrementStat( pwmRequestContext.getPwmApplication(), Statistic.RECOVERY_FAILURES );
+
+        delayFailedVerification( pwmRequestContext, startTime );
+    }
+
+    /**
+     * Pads a failed verification to a random 300-1000ms from the start of the request.  A real user's failure does ldap
+     * work that a bogus user's does not, so a fixed length response keeps the timing from showing whether the user exists.
+     */
+    private static void delayFailedVerification( final PwmRequestContext pwmRequestContext, final Instant startTime )
+    {
+        final long targetMs = 300L + pwmRequestContext.getPwmApplication().getSecureService().pwmRandom().nextInt( 700 );
+        final long remainingMs = targetMs - TimeDuration.fromCurrent( startTime ).asMillis();
+        if ( remainingMs > 0 )
+        {
+            TimeDuration.of( remainingMs, TimeDuration.Unit.MILLISECONDS ).pause();
+        }
     }
 
     static boolean verifyAttributes(

@@ -41,6 +41,7 @@ import password.pwm.config.stored.StoredConfigurationModifier;
 import password.pwm.config.value.BooleanValue;
 import password.pwm.config.value.StringValue;
 import password.pwm.config.value.data.FormConfiguration;
+import password.pwm.error.ErrorInformation;
 import password.pwm.error.PwmError;
 import password.pwm.error.PwmUnrecoverableException;
 import password.pwm.http.PwmRequest;
@@ -56,6 +57,8 @@ import password.pwm.util.logging.PwmLogLevel;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.EnumSet;
@@ -90,8 +93,14 @@ public class ForgottenPasswordAttributeVerificationTest
     @Rule
     public TemporaryFolder temporaryFolder = new TemporaryFolder();
 
+    // failed verification is padded to at least this long so a real and a bogus user take the same time
+    private static final long MIN_FAILURE_MS = 300;
+
     private TestPwmApplication pwmApplication;
     private PwmRequestContext pwmRequestContext;
+
+    // the error thrown by the last state machine applyFormValues, which the REST service returns to the caller
+    private ErrorInformation stateMachineError;
 
     @Before
     public void setUp() throws Exception
@@ -353,12 +362,82 @@ public class ForgottenPasswordAttributeVerificationTest
         assertNotSatisfied( bean );
     }
 
+    @Test
+    public void testStateMachineIncorrectAttributeIsRejected() throws Exception
+    {
+        final ForgottenPasswordStateMachine stateMachine = new ForgottenPasswordStateMachine( pwmRequestContext, makeBean( employeeNumberForm() ) );
+
+        // a real user's wrong answer must be returned as an error the same as a bogus user's, see testStateMachineBogusUserIsRejected
+        final PwmUnrecoverableException e = Assert.assertThrows( PwmUnrecoverableException.class,
+                () -> stateMachine.applyFormValues( new HashMap<>( Collections.singletonMap( ATTR_EMPLOYEE_NUMBER, "999999" ) ) ) );
+
+        Assert.assertEquals( PwmError.ERROR_INCORRECT_RESPONSE, e.getError() );
+    }
+
+    @Test
+    public void testStateMachineIncorrectAttributeIsDelayed() throws Exception
+    {
+        final Instant start = Instant.now();
+        applyStateMachineForm( employeeNumberForm(), Collections.singletonMap( ATTR_EMPLOYEE_NUMBER, "999999" ) );
+        assertDelayed( start );
+    }
+
+    @Test
+    public void testStateMachineBogusUserIsDelayed() throws Exception
+    {
+        final ForgottenPasswordStateMachine stateMachine = new ForgottenPasswordStateMachine( pwmRequestContext, makeBogusUserBean() );
+
+        final Instant start = Instant.now();
+        Assert.assertThrows( PwmUnrecoverableException.class, () -> stateMachine.applyFormValues( new HashMap<>( LDAP_VALUES ) ) );
+        assertDelayed( start );
+    }
+
+    @Test
+    public void testServletIncorrectAttributeIsDelayed() throws Exception
+    {
+        final ForgottenPasswordBean bean = makeBean( employeeNumberForm() );
+
+        final Instant start = Instant.now();
+        invokeServletCheckAttributes( bean, Collections.singletonMap( ATTR_EMPLOYEE_NUMBER, "999999" ) );
+        assertDelayed( start );
+    }
+
+    @Test
+    public void testServletBogusUserIsDelayed() throws Exception
+    {
+        final ForgottenPasswordBean bean = makeBogusUserBean();
+
+        final Instant start = Instant.now();
+        invokeServletCheckAttributes( bean, LDAP_VALUES );
+        assertDelayed( start );
+    }
+
+    @Test
+    public void testServletBogusUserMarksAddressAndSession() throws Exception
+    {
+        final ForgottenPasswordBean bean = makeBogusUserBean();
+        invokeServletCheckAttributes( bean, LDAP_VALUES );
+
+        // a real user's failure marks the address and session, so a bogus user's must too or the lockout would differ
+        Assert.assertEquals( 1, pwmApplication.intruderManager.addressAndSessionMarks );
+    }
+
+    private static void assertDelayed( final Instant start )
+    {
+        final long elapsedMs = Duration.between( start, Instant.now() ).toMillis();
+        Assert.assertTrue( "failed verification must be delayed, took " + elapsedMs + "ms", elapsedMs >= MIN_FAILURE_MS );
+    }
+
     private void assertNotSatisfied( final ForgottenPasswordBean bean )
     {
         Assert.assertFalse( "ATTRIBUTES verification must not be satisfied without a correct value for every attribute",
                 bean.getProgress().getSatisfiedMethods().contains( IdentityVerificationMethod.ATTRIBUTES ) );
         Assert.assertEquals( "failed attribute verification must be marked as an intruder attempt against the user",
                 1, pwmApplication.intruderManager.userIdentityMarks );
+
+        final ErrorInformation error = bean.getLastError() != null ? bean.getLastError() : stateMachineError;
+        Assert.assertNotNull( "failed attribute verification must return an error", error );
+        Assert.assertEquals( PwmError.ERROR_INCORRECT_RESPONSE, error.getError() );
     }
 
     private void assertNotSatisfiedWithoutIntruderMark( final ForgottenPasswordBean bean )
@@ -366,6 +445,7 @@ public class ForgottenPasswordAttributeVerificationTest
         Assert.assertFalse( "ATTRIBUTES verification must not be satisfied when there is nothing to verify",
                 bean.getProgress().getSatisfiedMethods().contains( IdentityVerificationMethod.ATTRIBUTES ) );
         Assert.assertEquals( 0, pwmApplication.intruderManager.userIdentityMarks );
+        Assert.assertNull( "nothing to verify must not return an error", stateMachineError );
     }
 
     private void assertIgnored( final ForgottenPasswordBean bean )
@@ -443,7 +523,14 @@ public class ForgottenPasswordAttributeVerificationTest
             throws PwmUnrecoverableException
     {
         final ForgottenPasswordStateMachine stateMachine = new ForgottenPasswordStateMachine( pwmRequestContext, makeBean( attributeForm ) );
-        stateMachine.applyFormValues( new HashMap<>( formData ) );
+        try
+        {
+            stateMachine.applyFormValues( new HashMap<>( formData ) );
+        }
+        catch ( final PwmUnrecoverableException e )
+        {
+            stateMachineError = e.getErrorInformation();
+        }
         return stateMachine.getForgottenPasswordBean();
     }
 
@@ -462,6 +549,7 @@ public class ForgottenPasswordAttributeVerificationTest
         Mockito.when( pwmRequest.getConfig() ).thenReturn( pwmApplication.getConfig() );
         Mockito.when( pwmRequest.getLabel() ).thenReturn( SESSION_LABEL );
         Mockito.when( pwmRequest.getLocale() ).thenReturn( Locale.ENGLISH );
+        Mockito.when( pwmRequest.getRequestStartTime() ).thenReturn( Instant.now() );
         Mockito.when( pwmRequest.readParametersAsMap() ).thenReturn( new HashMap<>( requestParams ) );
 
         final Method method = ForgottenPasswordServlet.class.getDeclaredMethod( "processCheckAttributes", PwmRequest.class );
@@ -576,6 +664,7 @@ public class ForgottenPasswordAttributeVerificationTest
     {
         private int userIdentityMarks;
         private int attributeMarks;
+        private int addressAndSessionMarks;
 
         @Override
         public Convenience convenience()
@@ -606,6 +695,7 @@ public class ForgottenPasswordAttributeVerificationTest
             @Override
             public void markAddressAndSession( final PwmRequest pwmRequest )
             {
+                addressAndSessionMarks++;
             }
         }
     }

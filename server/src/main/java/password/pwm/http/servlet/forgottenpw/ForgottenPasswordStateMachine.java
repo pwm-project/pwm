@@ -53,7 +53,6 @@ import password.pwm.i18n.Message;
 import password.pwm.ldap.UserInfo;
 import password.pwm.ldap.UserInfoFactory;
 import password.pwm.ldap.auth.AuthenticationUtility;
-import password.pwm.ldap.auth.SessionAuthenticator;
 import password.pwm.ldap.search.SearchConfiguration;
 import password.pwm.ldap.search.UserSearchEngine;
 import password.pwm.svc.stats.Statistic;
@@ -68,7 +67,6 @@ import password.pwm.util.i18n.LocaleHelper;
 import password.pwm.util.java.JavaHelper;
 import password.pwm.util.java.JsonUtil;
 import password.pwm.util.java.StringUtil;
-import password.pwm.util.java.TimeDuration;
 import password.pwm.util.logging.PwmLogger;
 import password.pwm.util.macro.MacroRequest;
 import password.pwm.util.password.PasswordUtility;
@@ -76,6 +74,7 @@ import password.pwm.util.operations.otp.OTPUserRecord;
 import password.pwm.ws.server.PresentableForm;
 import password.pwm.ws.server.PresentableFormRow;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -120,6 +119,7 @@ public class ForgottenPasswordStateMachine
 
     private ForgottenPasswordBean forgottenPasswordBean;
     private final PwmRequestContext pwmRequestContext;
+    private final Instant startTime = Instant.now();
     private final Map<PwmRequestAttribute, String> requestFlags = new ConcurrentHashMap<>();
 
     public ForgottenPasswordStateMachine(
@@ -521,7 +521,7 @@ public class ForgottenPasswordStateMachine
                             ? new ErrorInformation( PwmError.ERROR_INCORRECT_OTP_TOKEN )
                             : errorInformation;
                     pwmRequestContext.getPwmApplication().getStatisticsManager().incrementValue( Statistic.RECOVERY_OTP_FAILED );
-                    handleUserVerificationBadAttempt( pwmRequestContext, forgottenPasswordStateMachine.getForgottenPasswordBean(), errorInformation );
+                    handleUserVerificationBadAttempt( pwmRequestContext, forgottenPasswordStateMachine, errorInformation );
                     throw new PwmUnrecoverableException( errorInformation );
                 }
             }
@@ -616,7 +616,7 @@ public class ForgottenPasswordStateMachine
                     {
                         errorInformation = new ErrorInformation( PwmError.ERROR_TOKEN_INCORRECT );
                     }
-                    handleUserVerificationBadAttempt( pwmRequestContext, forgottenPasswordStateMachine.getForgottenPasswordBean(), errorInformation );
+                    handleUserVerificationBadAttempt( pwmRequestContext, forgottenPasswordStateMachine, errorInformation );
                 }
 
                 if ( errorInformation != null )
@@ -702,7 +702,7 @@ public class ForgottenPasswordStateMachine
                 {
                     final String errorMsg = "incorrect response to one or more challenges";
                     final ErrorInformation errorInformation = new ErrorInformation( PwmError.ERROR_INCORRECT_RESPONSE, errorMsg );
-                    handleUserVerificationBadAttempt( pwmRequestContext, forgottenPasswordStateMachine.getForgottenPasswordBean(), errorInformation );
+                    handleUserVerificationBadAttempt( pwmRequestContext, forgottenPasswordStateMachine, errorInformation );
                     throw new PwmUnrecoverableException( errorInformation );
                 }
             }
@@ -753,6 +753,7 @@ public class ForgottenPasswordStateMachine
                     }
 
                     final ErrorInformation errorInformation = ForgottenPasswordUtil.handleBogusUserAttributeAttempt( pwmRequestContext, forgottenPasswordBean );
+                    handleUserVerificationBadAttempt( pwmRequestContext, forgottenPasswordStateMachine, errorInformation );
                     throw new PwmUnrecoverableException( errorInformation );
                 }
 
@@ -765,10 +766,10 @@ public class ForgottenPasswordStateMachine
                 }
                 catch ( final PwmDataValidationException e )
                 {
-                    handleUserVerificationBadAttempt(
-                            pwmRequestContext,
-                            forgottenPasswordBean,
-                            new ErrorInformation( PwmError.ERROR_INCORRECT_RESPONSE, e.getErrorInformation().toDebugStr() ) );
+                    // thrown the same as a bogus user's failure so the response does not show whether the user exists
+                    final ErrorInformation errorInformation = new ErrorInformation( PwmError.ERROR_INCORRECT_RESPONSE, e.getErrorInformation().toDebugStr() );
+                    handleUserVerificationBadAttempt( pwmRequestContext, forgottenPasswordStateMachine, errorInformation );
+                    throw new PwmUnrecoverableException( errorInformation );
                 }
             }
 
@@ -1040,31 +1041,15 @@ public class ForgottenPasswordStateMachine
 
     private static void handleUserVerificationBadAttempt(
             final PwmRequestContext pwmRequestContext,
-            final ForgottenPasswordBean forgottenPasswordBean,
+            final ForgottenPasswordStateMachine forgottenPasswordStateMachine,
             final ErrorInformation errorInformation
     )
             throws PwmUnrecoverableException
     {
-        LOGGER.debug( pwmRequestContext.getSessionLabel(), errorInformation );
-
-        final UserIdentity userIdentity = forgottenPasswordBean == null
-                ? null
-                : forgottenPasswordBean.getUserIdentity();
-
-
-        // add a bit of jitter to pretend like we're checking a data source
-        final long jitterMs = 300L + pwmRequestContext.getPwmApplication().getSecureService().pwmRandom().nextInt( 700 );
-        TimeDuration.of( jitterMs, TimeDuration.Unit.MILLISECONDS ).pause();
-
-        if ( userIdentity != null )
-        {
-            SessionAuthenticator.simulateBadPassword( pwmRequestContext, userIdentity );
-
-
-            pwmRequestContext.getPwmApplication().getIntruderManager().convenience().markUserIdentity( userIdentity,
-                    pwmRequestContext.getSessionLabel() );
-        }
-
-        StatisticsManager.incrementStat( pwmRequestContext.getPwmApplication(), Statistic.RECOVERY_FAILURES );
+        ForgottenPasswordUtil.handleFailedVerification(
+                pwmRequestContext,
+                forgottenPasswordStateMachine.getForgottenPasswordBean(),
+                errorInformation,
+                forgottenPasswordStateMachine.startTime );
     }
 }

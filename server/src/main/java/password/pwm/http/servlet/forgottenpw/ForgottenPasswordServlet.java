@@ -847,7 +847,7 @@ public class ForgottenPasswordServlet extends ControlledPwmServlet
             if ( FormUtility.isAnyFormValuePresent( pwmRequest.readParametersAsMap(), forgottenPasswordBean.getAttributeForm() ) )
             {
                 final ErrorInformation errorInformation = ForgottenPasswordUtil.handleBogusUserAttributeAttempt( pwmRequest.getPwmRequestContext(), forgottenPasswordBean );
-                setLastError( pwmRequest, errorInformation );
+                handleUserVerificationBadAttempt( pwmRequest, forgottenPasswordBean, errorInformation );
             }
             return ProcessStatus.Continue;
         }
@@ -1207,27 +1207,14 @@ public class ForgottenPasswordServlet extends ControlledPwmServlet
     )
             throws PwmUnrecoverableException
     {
-        LOGGER.debug( pwmRequest, errorInformation );
         setLastError( pwmRequest, errorInformation );
-
-        final UserIdentity userIdentity = forgottenPasswordBean == null
-                ? null
-                : forgottenPasswordBean.getUserIdentity();
-
-        if ( userIdentity != null )
-        {
-            final SessionAuthenticator sessionAuthenticator = new SessionAuthenticator(
-                    pwmRequest.getPwmApplication(),
-                    pwmRequest,
-                    PwmAuthenticationSource.FORGOTTEN_PASSWORD
-            );
-            sessionAuthenticator.simulateBadPassword( userIdentity );
-            pwmRequest.getPwmApplication().getIntruderManager().convenience().markUserIdentity( userIdentity, pwmRequest );
-        }
-
         pwmRequest.getPwmApplication().getIntruderManager().convenience().markAddressAndSession( pwmRequest );
 
-        StatisticsManager.incrementStat( pwmRequest, Statistic.RECOVERY_FAILURES );
+        ForgottenPasswordUtil.handleFailedVerification(
+                pwmRequest.getPwmRequestContext(),
+                forgottenPasswordBean,
+                errorInformation,
+                pwmRequest.getRequestStartTime() );
     }
 
     private void checkForLocaleSwitch( final PwmRequest pwmRequest, final ForgottenPasswordBean forgottenPasswordBean )
