@@ -33,7 +33,9 @@ import password.pwm.config.profile.LdapProfile;
 import password.pwm.config.profile.UpdateProfileProfile;
 import password.pwm.config.value.data.ActionConfiguration;
 import password.pwm.config.value.data.FormConfiguration;
+import password.pwm.error.ErrorInformation;
 import password.pwm.error.PwmDataValidationException;
+import password.pwm.error.PwmError;
 import password.pwm.error.PwmOperationalException;
 import password.pwm.error.PwmUnrecoverableException;
 import password.pwm.http.JspUrl;
@@ -59,7 +61,6 @@ import javax.servlet.ServletException;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -300,8 +301,7 @@ public class UpdateProfileUtil
 
         if ( !requiredTokenValidations.isEmpty() )
         {
-            final Set<String> remainingValidations = new HashSet<>( requiredTokenValidations.keySet() );
-            remainingValidations.removeAll( updateProfileBean.getCompletedTokenFields() );
+            final Set<String> remainingValidations = remainingTokenValidations( requiredTokenValidations.keySet(), updateProfileBean );
 
             if ( !remainingValidations.isEmpty() )
             {
@@ -341,6 +341,62 @@ public class UpdateProfileUtil
         return ProcessStatus.Continue;
     }
 
+    static void markTokenFieldVerified( final UpdateProfileBean updateProfileBean, final String fieldName )
+    {
+        updateProfileBean.getVerifiedTokenValues().put( fieldName, updateProfileBean.getFormData().get( fieldName ) );
+    }
+
+    static Set<String> remainingTokenValidations( final Set<String> requiredFields, final UpdateProfileBean updateProfileBean )
+    {
+        // a field stays verified only while its value is the one that was verified, so it can not be changed afterwards
+        final Set<String> remainingValidations = new LinkedHashSet<>();
+        for ( final String fieldName : requiredFields )
+        {
+            final String verifiedValue = updateProfileBean.getVerifiedTokenValues().get( fieldName );
+            if ( verifiedValue == null || !verifiedValue.equals( updateProfileBean.getFormData().get( fieldName ) ) )
+            {
+                remainingValidations.add( fieldName );
+            }
+        }
+        return remainingValidations;
+    }
+
+    static Map<FormConfiguration, String> formMapForUpdate(
+            final List<FormConfiguration> formFields,
+            final Map<String, String> formValues,
+            final Locale locale
+    )
+            throws PwmDataValidationException, PwmUnrecoverableException
+    {
+        final Map<FormConfiguration, String> formMap = FormUtility.readFormValuesFromMap( formValues, formFields, locale );
+
+        // only write supplied fields; an unsupplied checkbox would otherwise be read as unchecked and cleared
+        formMap.keySet().removeIf( formConfiguration -> !formValues.containsKey( formConfiguration.getName() ) );
+        return formMap;
+    }
+
+    static FormConfiguration photoFormConfiguration(
+            final List<FormConfiguration> formFields,
+            final String fieldName,
+            final boolean requireEditable
+    )
+            throws PwmUnrecoverableException
+    {
+        final FormConfiguration formConfiguration = StringUtil.isEmpty( fieldName )
+                ? null
+                : FormUtility.asFormNameMap( formFields ).get( fieldName );
+
+        if ( formConfiguration == null
+                || formConfiguration.getType() != FormConfiguration.Type.photo
+                || ( requireEditable && formConfiguration.isReadonly() ) )
+        {
+            final String msg = "field '" + fieldName + "' is not " + ( requireEditable ? "an editable" : "a" ) + " photo field";
+            throw new PwmUnrecoverableException( new ErrorInformation( PwmError.ERROR_MISSING_PARAMETER, msg ) );
+        }
+
+        return formConfiguration;
+    }
+
     @SuppressWarnings( "checkstyle:ParameterNumber" )
     public static void doProfileUpdate(
             final PwmApplication pwmApplication,
@@ -355,7 +411,7 @@ public class UpdateProfileUtil
             throws PwmUnrecoverableException, ChaiUnavailableException, PwmOperationalException
     {
         final List<FormConfiguration> formFields = updateProfileProfile.readSettingAsForm( PwmSetting.UPDATE_PROFILE_FORM );
-        final Map<FormConfiguration, String> formMap = FormUtility.readFormValuesFromMap( formValues, formFields, locale );
+        final Map<FormConfiguration, String> formMap = formMapForUpdate( formFields, formValues, locale );
 
         // verify form meets the form requirements (may be redundant, but shouldn't hurt)
         verifyFormAttributes( pwmApplication, userInfo.getUserIdentity(), locale, formMap, false );

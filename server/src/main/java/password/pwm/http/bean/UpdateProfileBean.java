@@ -26,7 +26,7 @@ import lombok.EqualsAndHashCode;
 import password.pwm.config.option.SessionBeanMode;
 
 import java.util.Collections;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
@@ -54,8 +54,8 @@ public class UpdateProfileBean extends PwmSessionBean
     @SerializedName( "ct" )
     private String currentTokenField;
 
-    @SerializedName( "ft" )
-    private Set<String> completedTokenFields = new HashSet<>();
+    @SerializedName( "vt" )
+    private Map<String, String> verifiedTokenValues = new HashMap<>();
 
     @SerializedName( "ts" )
     private boolean tokenSent;

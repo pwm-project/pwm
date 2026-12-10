@@ -126,7 +126,7 @@ public class FormUtility
                 }
             }
 
-            if ( formItem.getType() == FormConfiguration.Type.checkbox )
+            if ( formItem.getType() == FormConfiguration.Type.checkbox && !formItem.isReadonly() )
             {
                 final String parsedValue = parseInputValueToFormValue( formItem, value );
                 returnMap.put( formItem, parsedValue );

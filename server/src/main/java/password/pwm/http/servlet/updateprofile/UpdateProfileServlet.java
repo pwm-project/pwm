@@ -194,7 +194,7 @@ public class UpdateProfileServlet extends ControlledPwmServlet
         }
 
         LOGGER.debug( pwmRequest, () -> "marking token as passed " + JsonUtil.serialize( tokenDestinationItem ) );
-        updateProfileBean.getCompletedTokenFields().add( updateProfileBean.getCurrentTokenField() );
+        UpdateProfileUtil.markTokenFieldVerified( updateProfileBean, updateProfileBean.getCurrentTokenField() );
         updateProfileBean.setTokenSent( false );
         updateProfileBean.setCurrentTokenField( null );
 
@@ -255,7 +255,7 @@ public class UpdateProfileServlet extends ControlledPwmServlet
                 final UpdateProfileBean updateProfileBean = getBean( pwmRequest );
                 updateProfileBean.setFormSubmitted( false );
                 updateProfileBean.setConfirmationPassed( false );
-                updateProfileBean.getCompletedTokenFields().clear();
+                updateProfileBean.getVerifiedTokenValues().clear();
                 updateProfileBean.setTokenSent( false );
                 updateProfileBean.setCurrentTokenField( null );
                 break;
@@ -493,7 +493,18 @@ public class UpdateProfileServlet extends ControlledPwmServlet
         final UpdateProfileBean updateProfileBean = getBean( pwmRequest );
         final UpdateProfileProfile updateProfileProfile = getProfile( pwmRequest );
         final List<FormConfiguration> formFields = updateProfileProfile.readSettingAsForm( PwmSetting.UPDATE_PROFILE_FORM );
-        final FormConfiguration formConfiguration = FormUtility.asFormNameMap( formFields ).get( fieldName );
+
+        final FormConfiguration formConfiguration;
+        try
+        {
+            formConfiguration = UpdateProfileUtil.photoFormConfiguration( formFields, fieldName, true );
+        }
+        catch ( final PwmUnrecoverableException e )
+        {
+            pwmRequest.outputJsonResult( RestResultBean.fromError( e.getErrorInformation(), pwmRequest ) );
+            return ProcessStatus.Halt;
+        }
+
         final int maxSize = formConfiguration.getMaximumSize();
 
         if ( ServletFileUpload.isMultipartContent( req ) )
@@ -545,6 +556,8 @@ public class UpdateProfileServlet extends ControlledPwmServlet
     {
         final String fieldName = pwmRequest.readParameterAsString( "field" );
         final UpdateProfileBean updateProfileBean = getBean( pwmRequest );
+        final List<FormConfiguration> formFields = getProfile( pwmRequest ).readSettingAsForm( PwmSetting.UPDATE_PROFILE_FORM );
+        UpdateProfileUtil.photoFormConfiguration( formFields, fieldName, true );
 
         updateProfileBean.getFormData().put( fieldName, "" );
 
@@ -557,6 +570,8 @@ public class UpdateProfileServlet extends ControlledPwmServlet
     {
         final String fieldName = pwmRequest.readParameterAsString( "field" );
         final UpdateProfileBean updateProfileBean = getBean( pwmRequest );
+        final List<FormConfiguration> formFields = getProfile( pwmRequest ).readSettingAsForm( PwmSetting.UPDATE_PROFILE_FORM );
+        UpdateProfileUtil.photoFormConfiguration( formFields, fieldName, false );
 
         final String b64value = updateProfileBean.getFormData().get( fieldName );
         if ( !StringUtil.isEmpty( b64value ) )
