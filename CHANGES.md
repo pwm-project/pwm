@@ -1,5 +1,26 @@
 # Changelog
 
+## [2.0.10] - Release Dec 16, 2026
+- security fix GHSA-9ggg-9jpr-w6g4 - account takeover via forgotten password token verification
+- security fix GHSA-p293-p93q-9wgj - attribute verification bypass in forgotten password, 
+     user activation and change password
+- security fix - forgotten password tokens stored in LocalDB, database or LDAP could be 
+     accepted more than once when submitted concurrently
+- security fix - update profile token verification bypass
+- security fix - forgotten password user enumeration via REST attribute response and 
+     failed verification timing
+- fix helpdesk attribute verification error when values are missing
+- fix update profile read-only checkbox writes and photo field validation
+- update java and tomcat versions for CVE-2026-114938 (Java4Shell)
+- update embedded tomcat to v9.0.125 for onejar/docker artifacts
+- update docker image to eclipse-based Java v27.0.1
+- update java, angularjs, node and frontend dependencies
+- update maven wrapper, maven plugins and build workflow
+- password generation default english text changes
+
+## [2.0.9] - Unreleased
+- git tag only, not published; same code as 2.0.8 except the version number
+
 ## [2.0.8] - Release Feb 21, 2025
 - fix issue #711 ERROR_INVALID_FORMID and other errors with 
      recaptcha enabled in chrome and some other browsers
