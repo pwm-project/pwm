@@ -14,8 +14,8 @@
     <packaging>jar</packaging>
 
     <properties>
-        <node.version>v24.21.0</node.version>
-        <npm.version>11.19.0</npm.version>
+        <node.version>v24.24.0</node.version>
+        <npm.version>11.21.3</npm.version>
     </properties>
 
     <name>PWM Password Self Service: Angular Client JAR</name>
