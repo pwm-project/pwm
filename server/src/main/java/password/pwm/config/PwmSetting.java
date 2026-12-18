@@ -1099,6 +1099,10 @@ public enum PwmSetting
             "helpdesk.viewStatusValues", PwmSettingSyntax.OPTIONLIST, PwmSettingCategory.HELPDESK_OPTIONS ),
     HELPDESK_SET_PASSWORD_MODE(
             "helpdesk.setPassword.mode", PwmSettingSyntax.SELECT, PwmSettingCategory.HELPDESK_OPTIONS ),
+    HELPDESK_RANDOM_PASSWORD_MIN_LENGTH(
+            "helpdesk.randomPassword.minLength", PwmSettingSyntax.NUMERIC, PwmSettingCategory.HELPDESK_OPTIONS ),
+    HELPDESK_RANDOM_PASSWORD_MAX_LENGTH(
+            "helpdesk.randomPassword.maxLength", PwmSettingSyntax.NUMERIC, PwmSettingCategory.HELPDESK_OPTIONS ),
     HELPDESK_ENABLE_UNLOCK(
             "helpdesk.enableUnlock", PwmSettingSyntax.BOOLEAN, PwmSettingCategory.HELPDESK_OPTIONS ),
     HELPDESK_CLEAR_RESPONSES_BUTTON(

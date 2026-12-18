@@ -1255,7 +1255,7 @@ public class HelpdeskServlet extends ControlledPwmServlet
             );
             newPassword = RandomPasswordGenerator.createRandomPassword(
                     pwmRequest.getLabel(),
-                    passwordPolicy,
+                    HelpdeskServletUtil.makeRandomGeneratorConfig( pwmRequest, helpdeskProfile, passwordPolicy ),
                     pwmRequest.getPwmApplication()
             );
         }
@@ -1312,8 +1312,9 @@ public class HelpdeskServlet extends ControlledPwmServlet
                 chaiUser.getChaiProvider()
         );
 
-        final RandomPasswordGenerator.RandomGeneratorConfig randomConfig = RandomPasswordGenerator.RandomGeneratorConfig.fromPolicy(
-                pwmRequest.getConfig(),
+        final RandomPasswordGenerator.RandomGeneratorConfig randomConfig = HelpdeskServletUtil.makeRandomGeneratorConfig(
+                pwmRequest,
+                helpdeskProfile,
                 userInfo.getPasswordPolicy() );
 
         final PasswordData randomPassword = RandomPasswordGenerator.createRandomPassword( pwmRequest.getLabel(), randomConfig, pwmRequest.getPwmApplication() );

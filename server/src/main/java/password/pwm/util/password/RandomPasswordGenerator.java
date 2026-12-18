@@ -80,6 +80,8 @@ public class RandomPasswordGenerator
 
     private static final PwmLogger LOGGER = PwmLogger.forClass( RandomPasswordGenerator.class );
 
+    private static final int PAD_ATTEMPTS_PER_CHAR = 50;
+
     public static PasswordData createRandomPassword(
             final SessionLabel sessionLabel,
             final PwmPasswordPolicy passwordPolicy,
@@ -194,7 +196,8 @@ public class RandomPasswordGenerator
         }
 
         // initial creation
-        password.append( generateNewPassword( pwmRandom, seedMachine, effectiveConfig ) );
+        int desiredLength = pickDesiredLength( pwmRandom, effectiveConfig );
+        password.append( generateNewPassword( seedMachine, desiredLength ) );
 
         // read a rule validator
 
@@ -211,8 +214,9 @@ public class RandomPasswordGenerator
 
             if ( tryCount % jitterCount == 0 )
             {
+                desiredLength = pickDesiredLength( pwmRandom, effectiveConfig );
                 password.delete( 0, password.length() );
-                password.append( generateNewPassword( pwmRandom, seedMachine, effectiveConfig ) );
+                password.append( generateNewPassword( seedMachine, desiredLength ) );
             }
 
             final PwmPasswordRuleValidator pwmPasswordRuleValidator = new PwmPasswordRuleValidator( pwmApplication, randomGenPolicy, PwmPasswordRuleValidator.Flag.FailFast );
@@ -226,9 +230,15 @@ public class RandomPasswordGenerator
             else if ( checkPasswordAgainstDisallowedHttpValues( pwmApplication.getConfig(), password.toString() ) )
             {
                 validPassword = false;
+                desiredLength = pickDesiredLength( pwmRandom, effectiveConfig );
                 password.delete( 0, password.length() );
-                password.append( generateNewPassword( pwmRandom, seedMachine, effectiveConfig ) );
+                password.append( generateNewPassword( seedMachine, desiredLength ) );
             }
+        }
+
+        if ( validPassword && password.length() < desiredLength )
+        {
+            padToDesiredLength( pwmApplication, pwmRandom, password, desiredLength, randomGenPolicy, seedMachine );
         }
 
         // report outcome
@@ -259,6 +269,40 @@ public class RandomPasswordGenerator
         LOGGER.trace( sessionLabel, () -> logText );
 
         return new PasswordData( password.toString() );
+    }
+
+    /**
+     * Rule corrections (for example removing characters of a type the policy does not allow) tend to shrink the
+     * password down to the minimum length.  Grow a valid password back to the desired length by inserting random
+     * characters, keeping only insertions that leave the password valid.
+     */
+    private static void padToDesiredLength(
+            final PwmApplication pwmApplication,
+            final PwmRandom pwmRandom,
+            final StringBuilder password,
+            final int desiredLength,
+            final PwmPasswordPolicy randomGenPolicy,
+            final SeedMachine seedMachine
+    )
+            throws PwmUnrecoverableException
+    {
+        final PwmPasswordRuleValidator validator = new PwmPasswordRuleValidator( pwmApplication, randomGenPolicy, PwmPasswordRuleValidator.Flag.FailFast );
+        final String allChars = seedMachine.getAllChars();
+        int attempts = 0;
+        final int maxAttempts = PAD_ATTEMPTS_PER_CHAR * ( desiredLength - password.length() );
+
+        while ( password.length() < desiredLength && attempts < maxAttempts )
+        {
+            attempts++;
+            final int position = pwmRandom.nextInt( password.length() + 1 );
+            password.insert( position, allChars.charAt( pwmRandom.nextInt( allChars.length() ) ) );
+
+            final List<ErrorInformation> errors = validator.internalPwmPolicyValidator( password.toString(), null, null );
+            if ( ( errors != null && !errors.isEmpty() ) || checkPasswordAgainstDisallowedHttpValues( pwmApplication.getConfig(), password.toString() ) )
+            {
+                password.deleteCharAt( position );
+            }
+        }
     }
 
     private static void modifyPasswordBasedOnErrors(
@@ -594,17 +638,25 @@ public class RandomPasswordGenerator
         }
     }
 
-    private static String generateNewPassword(
+    /**
+     * Pick a length uniformly from the inclusive range [minimumLength, maximumLength].
+     */
+    private static int pickDesiredLength(
             final PwmRandom pwmRandom,
-            final SeedMachine seedMachine,
             final RandomGeneratorConfig randomGeneratorConfig
     )
     {
         final int effectiveLengthRange = randomGeneratorConfig.getMaximumLength() - randomGeneratorConfig.getMinimumLength();
-        final int desiredLength = effectiveLengthRange > 1
-                ? randomGeneratorConfig.getMinimumLength() + pwmRandom.nextInt( effectiveLengthRange )
+        return effectiveLengthRange > 0
+                ? randomGeneratorConfig.getMinimumLength() + pwmRandom.nextInt( effectiveLengthRange + 1 )
                 : randomGeneratorConfig.getMaximumLength();
+    }
 
+    private static String generateNewPassword(
+            final SeedMachine seedMachine,
+            final int desiredLength
+    )
+    {
 
         final StringBuilder password = new StringBuilder();
 
@@ -733,6 +785,54 @@ public class RandomPasswordGenerator
         }
 
 
+        /**
+         * Returns a copy of this configuration with the password length narrowed to the requested range.
+         *
+         * <p>A requested value of zero or less leaves that bound unchanged.  The minimum length of the
+         * password policy always takes precedence, and the maximum length never exceeds the maximum
+         * already permitted by this configuration (password policy and random generator limits).</p>
+         *
+         * @param requestedMinimumLength desired minimum length, or zero to keep the current minimum
+         * @param requestedMaximumLength desired maximum length, or zero to keep the current maximum
+         * @return a new configuration using the narrowed length range
+         */
+        public RandomGeneratorConfig withLengthRange( final int requestedMinimumLength, final int requestedMaximumLength )
+        {
+            if ( requestedMinimumLength <= 0 && requestedMaximumLength <= 0 )
+            {
+                return this;
+            }
+
+            final int policyMinimumLength = Math.max( 0, passwordPolicy.getRuleHelper().readIntValue( PwmPasswordRule.MinimumLength ) );
+
+            int newMaximumLength = this.maximumLength;
+            if ( requestedMaximumLength > 0 )
+            {
+                newMaximumLength = Math.min( requestedMaximumLength, this.maximumLength );
+            }
+
+            int newMinimumLength = this.minimumLength;
+            if ( requestedMinimumLength > 0 )
+            {
+                newMinimumLength = requestedMinimumLength;
+            }
+            else if ( newMinimumLength > newMaximumLength )
+            {
+                // only a maximum was requested; lower the generator default minimum to fit
+                newMinimumLength = newMaximumLength;
+            }
+
+            newMinimumLength = Math.max( newMinimumLength, policyMinimumLength );
+            newMaximumLength = Math.max( newMaximumLength, newMinimumLength );
+
+            return new RandomGeneratorConfig(
+                    this.seedlistPhrases,
+                    newMinimumLength,
+                    newMaximumLength,
+                    this.minimumStrength,
+                    this.passwordPolicy );
+        }
+
         private static int figureMaximumLength( final Configuration configuration, final PwmPasswordPolicy pwmPasswordPolicy )
         {
             final int maxRandomGenLength = Integer.parseInt( configuration.readAppProperty( AppProperty.PASSWORD_RANDOMGEN_MAX_LENGTH ) );
@@ -783,7 +883,7 @@ public class RandomPasswordGenerator
                 final int policyValue = pwmPasswordPolicy.getRuleHelper().readIntValue( PwmPasswordRule.MinimumStrength );
                 if ( policyValue > 0 )
                 {
-                    returnValue = Math.max( MAXIMUM_STRENGTH, policyValue );
+                    returnValue = Math.min( MAXIMUM_STRENGTH, policyValue );
                 }
             }
 

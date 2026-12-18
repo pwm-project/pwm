@@ -199,6 +199,96 @@ public class RandomPasswordGeneratorTest
         }
     }
 
+    @Test
+    public void lengthRangeRestrictsGeneratedPasswords()
+            throws Throwable
+    {
+        final PwmApplication pwmApplication = TestHelper.makeTestPwmApplication( temporaryFolder.newFolder() );
+
+        final Map<String, String> policyMap = new HashMap<>( PwmPasswordPolicy.defaultPolicy().getPolicyMap() );
+        policyMap.put( PwmPasswordRule.AllowNumeric.getKey(), "true" );
+        policyMap.put( PwmPasswordRule.MinimumLength.getKey(), "8" );
+        policyMap.put( PwmPasswordRule.MaximumLength.getKey(), "64" );
+        final PwmPasswordPolicy pwmPasswordPolicy = PwmPasswordPolicy.createPwmPasswordPolicy( policyMap );
+
+        final RandomPasswordGenerator.RandomGeneratorConfig config = RandomPasswordGenerator.RandomGeneratorConfig
+                .fromPolicy( pwmApplication.getConfig(), pwmPasswordPolicy )
+                .withLengthRange( 10, 12 );
+
+        Assert.assertEquals( 10, config.getMinimumLength() );
+        Assert.assertEquals( 12, config.getMaximumLength() );
+
+        for ( int i = 0; i < LOOP_COUNT; i++ )
+        {
+            final String passwordString = RandomPasswordGenerator.createRandomPassword( null, config, pwmApplication ).getStringValue();
+            Assertions.assertThat( passwordString.length() ).isBetween( 10, 12 );
+
+            final List<ErrorInformation> errors = PasswordRuleChecks.extendedPolicyRuleChecker( pwmApplication,
+                    pwmPasswordPolicy, passwordString, null, null, PwmPasswordRuleValidator.Flag.FailFast );
+            Assertions.assertThat( errors ).isEmpty();
+        }
+    }
+
+    @Test
+    public void lengthRangeUsesWholeRange()
+            throws Throwable
+    {
+        final PwmApplication pwmApplication = TestHelper.makeTestPwmApplication( temporaryFolder.newFolder() );
+
+        for ( final String policyMax : List.of( "0", "64" ) )
+        {
+            final Map<String, String> policyMap = new HashMap<>( PwmPasswordPolicy.defaultPolicy().getPolicyMap() );
+            policyMap.put( PwmPasswordRule.MaximumLength.getKey(), policyMax );
+            final PwmPasswordPolicy pwmPasswordPolicy = PwmPasswordPolicy.createPwmPasswordPolicy( policyMap );
+
+            final RandomPasswordGenerator.RandomGeneratorConfig config = RandomPasswordGenerator.RandomGeneratorConfig
+                    .fromPolicy( pwmApplication.getConfig(), pwmPasswordPolicy )
+                    .withLengthRange( 14, 15 );
+
+            final Set<Integer> seenLengths = new HashSet<>();
+            for ( int i = 0; i < 200; i++ )
+            {
+                seenLengths.add( RandomPasswordGenerator.createRandomPassword( null, config, pwmApplication ).getStringValue().length() );
+            }
+            Assert.assertEquals( "policy max " + policyMax, Set.of( 14, 15 ), seenLengths );
+        }
+    }
+
+    @Test
+    public void lengthRangeRespectsPolicy()
+    {
+        final Map<String, String> policyMap = new HashMap<>( PwmPasswordPolicy.defaultPolicy().getPolicyMap() );
+        policyMap.put( PwmPasswordRule.MinimumLength.getKey(), "8" );
+        policyMap.put( PwmPasswordRule.MaximumLength.getKey(), "20" );
+        final PwmPasswordPolicy pwmPasswordPolicy = PwmPasswordPolicy.createPwmPasswordPolicy( policyMap );
+
+        final RandomPasswordGenerator.RandomGeneratorConfig base = new RandomPasswordGenerator.RandomGeneratorConfig(
+                RandomPasswordGenerator.DEFAULT_SEED_PHRASES, 12, 20, 0, pwmPasswordPolicy );
+
+        // zero values leave the configuration unchanged
+        Assert.assertSame( base, base.withLengthRange( 0, 0 ) );
+
+        // policy minimum wins over a lower requested minimum
+        final RandomPasswordGenerator.RandomGeneratorConfig belowPolicy = base.withLengthRange( 4, 10 );
+        Assert.assertEquals( 8, belowPolicy.getMinimumLength() );
+        Assert.assertEquals( 10, belowPolicy.getMaximumLength() );
+
+        // requested maximum never exceeds the existing maximum
+        final RandomPasswordGenerator.RandomGeneratorConfig abovePolicy = base.withLengthRange( 10, 40 );
+        Assert.assertEquals( 10, abovePolicy.getMinimumLength() );
+        Assert.assertEquals( 20, abovePolicy.getMaximumLength() );
+
+        // only a maximum: generator default minimum is lowered to fit
+        final RandomPasswordGenerator.RandomGeneratorConfig onlyMax = base.withLengthRange( 0, 10 );
+        Assert.assertEquals( 10, onlyMax.getMinimumLength() );
+        Assert.assertEquals( 10, onlyMax.getMaximumLength() );
+
+        // minimum above maximum: maximum follows the minimum
+        final RandomPasswordGenerator.RandomGeneratorConfig minAboveMax = base.withLengthRange( 15, 10 );
+        Assert.assertEquals( 15, minAboveMax.getMinimumLength() );
+        Assert.assertEquals( 15, minAboveMax.getMaximumLength() );
+    }
+
     private void generalPolicyTester(
             final Map<String, String> policyMap,
             final List<ThrowingConsumer<String>> extraChecks,
